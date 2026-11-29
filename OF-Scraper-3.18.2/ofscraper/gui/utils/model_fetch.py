@@ -14,6 +14,7 @@ Hardening:
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import threading
 from typing import Any, Iterable, Optional
@@ -369,6 +370,32 @@ def _check_onlyfans_auth(common_paths, auth_dict_mod, breadcrumb) -> None:
         raise
 
 
+@contextlib.contextmanager
+def _without_named_creators():
+    """Leave out the run's --username names (kept from the last scrape) for
+    the time of the subscription fetch, and put them back after. "ALL" means
+    every subscription already, so it's left as it is."""
+    import ofscraper.utils.args.accessors.read as read_args
+    import ofscraper.utils.args.mutators.write as write_args
+    import ofscraper.utils.settings as settings_mod
+
+    args = read_args.retriveArgs()
+    saved = list(getattr(args, "usernames", None) or [])
+    if not saved or any(str(u).upper() == "ALL" for u in saved):
+        yield
+        return
+    args.usernames = []
+    write_args.setArgs(args)
+    settings_mod.update_settings()
+    try:
+        yield
+    finally:
+        args = read_args.retriveArgs()
+        args.usernames = saved
+        write_args.setArgs(args)
+        settings_mod.update_settings()
+
+
 def _fetch_subscription_models_locked(
     *,
     userlist: Optional[Iterable[str]],
@@ -434,7 +461,11 @@ def _fetch_subscription_models_locked(
 
             async def _do_fetch_all():
                 breadcrumb("api_get_models_start")
-                out = await retriver.get_models()
+                # the subscription list, not the last scrape's creators: the
+                # run's settings keep the names a scrape was given, and the
+                # retriever fetches only those when there are any (n6)
+                with _without_named_creators():
+                    out = await retriver.get_models()
                 breadcrumb("api_get_models_done", f"raw={len(out or [])}")
                 return out
 
