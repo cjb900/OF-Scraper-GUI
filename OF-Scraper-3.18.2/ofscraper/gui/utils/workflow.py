@@ -3029,8 +3029,11 @@ class GUIWorkflow:
         rescrape_all = bool(self._advanced.get("rescrape_all"))
         args.allow_dupe_downloads = allow_dupes
         # --dry-run only means something for a download
-        args.dry_run = bool(self._advanced.get("dry_run")) and "download" in (
-            getattr(args, "action", None) or []
+        # (and not in daemon mode: each run would open its report)
+        args.dry_run = (
+            bool(self._advanced.get("dry_run"))
+            and not self._daemon_enabled
+            and "download" in (getattr(args, "action", None) or [])
         )
 
         # Video quality filter (-q / --quality)
@@ -4355,6 +4358,16 @@ class GUIWorkflow:
                 except Exception:
                     _run_summary = None
 
+                # a dry run's copies: finish() removed them after the scan,
+                # but the table and History reads after it make new ones
+                try:
+                    import ofscraper.utils.dry_run as _dr_end
+
+                    if _dr_end.active():
+                        _dr_end.reset()
+                        _dr_end.cleanup()
+                except Exception:
+                    pass
                 app_signals.scraping_finished.emit()
 
                 if not self._daemon_enabled:

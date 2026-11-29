@@ -523,7 +523,7 @@ A message that Purchased also lists has the same id there, so it counts as one p
 
 <a id="sca-dry-run"></a>
 #### Dry run
-OF-Scraper's `--dry-run`, for download runs. The scan runs as usual, but nothing is downloaded and nothing is changed: the creator databases and the cache are copied for the scan and the copies are removed afterwards. When it ends, a window says how many files a download would attempt, per creator and area, with a few example paths (Show Details has the whole report; it's also in the log). Counts are "up to": size limits and a skip script are only decided during a real download. It doesn't work with PostgreSQL (the run stops and says so), and no Discord summary is sent. It isn't saved with the other options.
+OF-Scraper's `--dry-run`, for download runs. The scan runs as usual, but nothing is downloaded and nothing is changed: the creator databases and the cache are copied for the scan and the copies are removed afterwards. When it ends, a window says how many files a download would attempt, per creator and area, with a few example paths (Show Details has the whole report; it's also in the log). Counts are "up to": size limits and a skip script are only decided during a real download. It doesn't work with PostgreSQL (the run stops and says so) or with daemon mode (ticking one unticks the other), and no Discord summary is sent. It isn't saved with the other options, and **New Scrape** unticks it.
 
 <a id="sca-rescrape-all"></a>
 #### Rescrape everything (ignore cache / scan from the beginning)

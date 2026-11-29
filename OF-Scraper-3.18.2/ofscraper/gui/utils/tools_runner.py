@@ -1,6 +1,8 @@
 """ofscraper's offline tools (3.18.1+) for the GUI's Tools page.
 
-Each tool runs as ``python -m ofscraper.commands.<tool>`` in its own process,
+Each tool runs as ``python -m ofscraper <tool>`` in its own process (the
+``python -m ofscraper.commands.<tool>`` form stops on a circular import in
+3.18.2; ofscraper's own entry point imports in an order that works),
 for the tab's site: the tab's config.json and profile, and with PostgreSQL on,
 ``--postgres --creator NAME --site SITE`` instead of a creator's user_data.db.
 A tool that changes something is run without ``--apply`` first (a preview of
@@ -149,7 +151,7 @@ def build_command(
 ) -> list[str]:
     """The command line for one run of a tool."""
     tool = TOOLS_BY_ID[tool_id]
-    cmd = list(python) + ["-m", f"ofscraper.commands.{tool_id}"]
+    cmd = list(python) + ["-m", "ofscraper", tool_id]
     if tool_id == "doctor":
         cmd += ["--site", site]
         if config:

@@ -383,8 +383,9 @@ class AreaSelectorPage(QWidget):
             "OF-Scraper's --dry-run. Scans as usual, then reports per creator and area\n"
             "how many files a download would attempt, with sample paths.\n"
             "The databases and cache aren't changed (the scan uses copies).\n"
-            "Not with PostgreSQL."
+            "Not with PostgreSQL or daemon mode; New Scrape unticks it."
         )
+        self.dry_run_check.toggled.connect(self._on_dry_run_toggled)
         row = QHBoxLayout()
         row.addWidget(self.dry_run_check)
         row.addWidget(_make_help_btn("sca-dry-run"))
@@ -897,6 +898,7 @@ class AreaSelectorPage(QWidget):
             # Advanced options
             self.allow_dupes_check.setChecked(False)
             self.rescrape_all_check.setChecked(False)
+            self.dry_run_check.setChecked(False)
             self.delete_db_check.setChecked(False)
             self.delete_downloads_check.setChecked(False)
             self.quality_combo.setCurrentText("Default")
@@ -1122,6 +1124,7 @@ class AreaSelectorPage(QWidget):
         # Reset advanced options
         self.allow_dupes_check.setChecked(False)
         self.rescrape_all_check.setChecked(False)
+        self.dry_run_check.setChecked(False)
         self.delete_db_check.setChecked(False)
         self.delete_downloads_check.setChecked(False)
         self.quality_combo.setCurrentText("Default")
@@ -1756,7 +1759,14 @@ class AreaSelectorPage(QWidget):
         # If nothing checked, fall back to all types so the scrape isn't broken
         return selected if selected else ["Images", "Videos", "Audios"]
 
+    def _on_dry_run_toggled(self, checked):
+        # a dry run is a one-off: not with daemon mode
+        if checked and self.daemon_check.isChecked():
+            self.daemon_check.setChecked(False)
+
     def _on_daemon_toggled(self, checked):
+        if checked and self.dry_run_check.isChecked():
+            self.dry_run_check.setChecked(False)
         self.daemon_interval.setEnabled(checked)
         self.daemon_refresh_check.setEnabled(checked)
         self.daemon_discord_ping_check.setEnabled(checked)
