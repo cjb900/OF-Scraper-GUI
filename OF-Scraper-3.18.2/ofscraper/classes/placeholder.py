@@ -1020,6 +1020,9 @@ class Textholders(_ContentPlaceholder):
     @basePlaceholder.async_wrapper
     async def createfilename(self):
         ele = self._ele
+        # 3.18.2's shared setup dropped this local; the caption names below
+        # and the fallback use it (merge fix: "name 'ext' is not defined")
+        ext = self._ext
         file_fmt = await self._prepare_filename_variables()
         out = None
         if getattr(settings.get_settings(), "text_filename_from_post", False):

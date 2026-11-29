@@ -1381,4 +1381,9 @@ class ModelSelectorPage(QWidget):
             self._all_models[name] for name in selected if name in self._all_models
         ]
         log.info(f"Models selected: {len(selected_models)}")
+        # every listed creator ticked: a daemon that refreshes the list
+        # follows new subscriptions (the workflow can't tell this itself)
+        app_signals.models_select_all.emit(
+            bool(self._all_models) and set(selected) >= set(self._all_models)
+        )
         app_signals.models_selected.emit(selected_models)

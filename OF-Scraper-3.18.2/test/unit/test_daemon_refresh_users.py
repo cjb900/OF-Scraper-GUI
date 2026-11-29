@@ -39,6 +39,7 @@ def wf(monkeypatch):
 
 
 def test_all_selected_follows_new_and_ended_subscriptions(wf):
+    wf._on_models_select_all(True)
     wf._on_models_selected([M("a"), M("b")])
     assert wf._select_all_models
     wf._state["subs"] = ["b", "c"]  # c is new, a ended
@@ -48,6 +49,7 @@ def test_all_selected_follows_new_and_ended_subscriptions(wf):
 
 def test_chosen_creators_stay_minus_ended_ones(wf):
     wf._state["subs"] = ["a", "b", "c"]
+    wf._on_models_select_all(False)
     wf._on_models_selected([M("a"), M("b")])
     assert not wf._select_all_models
     wf._state["subs"] = ["b", "c", "d"]
@@ -77,3 +79,27 @@ def test_refresh_users_in_the_start_up_arguments_ticks_it():
 
     src = inspect.getsource(mw)
     assert 'getattr(args, "refresh_users", False)' in src
+
+
+def test_one_creator_is_not_every_creator(wf):
+    # v524: the selection was compared with the model manager, which during
+    # a run holds only the creators being scraped, so one creator counted as
+    # all of them and the refresh scraped every subscription
+    wf._state["subs"] = ["a"]
+    wf._on_models_selected([M("a")])  # no "every creator" from the page
+    assert not wf._select_all_models
+    wf._state["subs"] = ["a", "b", "c"]
+    wf._refresh_daemon_models()
+    assert [m.name for m in wf._selected_models] == ["a"]
+
+
+def test_the_pages_say_whether_every_creator_was_chosen():
+    import inspect
+
+    import ofscraper.gui.main_window as mw
+    import ofscraper.gui.pages.model_selector_page as msp
+
+    assert 'app_signals.models_select_all.emit("all" in usernames)' in inspect.getsource(mw)
+    src = inspect.getsource(msp)
+    i = src.index("app_signals.models_select_all.emit(")
+    assert i < src.index("app_signals.models_selected.emit(selected_models)")

@@ -2259,6 +2259,7 @@ class GUIWorkflow:
         app_signals.discord_configured.connect(self._on_discord_configured)
         app_signals.daemon_configured.connect(self._on_daemon_configured)
         app_signals.daemon_refresh_configured.connect(self._on_daemon_refresh_configured)
+        app_signals.models_select_all.connect(self._on_models_select_all)
         app_signals.stop_daemon_requested.connect(self._on_stop_daemon)
         app_signals.advanced_scrape_configured.connect(self._on_advanced)
         app_signals.date_range_configured.connect(self._on_date_range_configured)
@@ -2328,13 +2329,13 @@ class GUIWorkflow:
 
     def _on_models_selected(self, models):
         self._selected_models = models
-        # "every creator" (ALL, or all of them ticked): a daemon that
-        # refreshes the list follows new subscriptions
-        try:
-            names = {m.name.lower() for m in (models or [])}
-            self._select_all_models = bool(names) and names >= self._all_selectable_names()
-        except Exception:
-            self._select_all_models = False
+        # "every creator" (--username ALL, or every listed creator ticked),
+        # as the page that chose them said just before. Guessing from the
+        # model manager took one creator for all of them: during a run it
+        # holds only the creators being scraped, and the refresh then
+        # scraped every subscription (n-test, v524)
+        self._select_all_models = bool(getattr(self, "_pending_select_all", False))
+        self._pending_select_all = False
         log.info(f"[GUI Workflow] Models set: {len(models)} models")
         try:
             running = (
@@ -2457,6 +2458,9 @@ class GUIWorkflow:
             f"[GUI Workflow] Daemon: enabled={enabled}, "
             f"interval={interval}min, notify={notify}, sound={sound}"
         )
+
+    def _on_models_select_all(self, every):
+        self._pending_select_all = bool(every)
 
     def _on_daemon_refresh_configured(self, enabled):
         self._daemon_refresh_users = bool(enabled)

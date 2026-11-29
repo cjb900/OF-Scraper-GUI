@@ -80,6 +80,7 @@ class AppSignals(QObject):
     # Daemon mode
     daemon_configured = pyqtSignal(bool, float, bool, bool)  # enabled, interval_min, notify, sound
     daemon_refresh_configured = pyqtSignal(bool)  # re-read the creator list before each daemon run
+    models_select_all = pyqtSignal(bool)  # sent just before models_selected: every creator was chosen
     daemon_next_run = pyqtSignal(str)  # countdown text like "Next run in 12:34 (≈ 9:52 PM)"
     daemon_last_run = pyqtSignal(str)  # compact last-run chip e.g. "Last run #2: 42 dl · 1 fail"
     daemon_run_starting = pyqtSignal(int)  # run number (emitted when a daemon re-run begins)

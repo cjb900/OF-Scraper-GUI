@@ -426,6 +426,7 @@ class MainWindow(QMainWindow):
                 except Exception:
                     pass
 
+                app_signals.models_select_all.emit("all" in usernames)
                 app_signals.models_selected.emit(selected_models)
 
                 def _start():
