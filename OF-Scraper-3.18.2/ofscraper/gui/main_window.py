@@ -263,6 +263,10 @@ class MainWindow(QMainWindow):
             if daemon_val is not None and float(daemon_val) > 0:
                 self.area_page.daemon_check.setChecked(True)
                 self.area_page.daemon_interval.setValue(float(daemon_val))
+                # --refresh-users (--daemon-pull): re-read the creators each run
+                self.area_page.daemon_refresh_check.setChecked(
+                    bool(getattr(args, "refresh_users", False))
+                )
             else:
                 self.area_page.daemon_check.setChecked(False)
         except Exception:
@@ -286,7 +290,7 @@ class MainWindow(QMainWindow):
         # workflow._discord_level is not left OFF (scrape summaries / @here depend on it).
         try:
             discord_level = str(getattr(args, "discord_level", None) or "").strip().upper()
-            if discord_level in ("LOW", "NORMAL"):
+            if discord_level in ("SUMMARY", "LOW", "NORMAL"):
                 self.area_page._block_discord_prompt = True
                 if self.area_page.discord_updates_check.isEnabled():
                     self.area_page.discord_updates_check.setChecked(True)
@@ -547,6 +551,7 @@ class MainWindow(QMainWindow):
             ("drm", "🔒 DRM Key Creation"),
             ("profiles", "👥 Profiles"),
             ("merge", "🗄️ Manage DBs"),
+            ("tools", "🧰 Tools"),
             ("plugins", "🧩 Plugins"),
             ("help", "📖 Help / README"),
         ]
@@ -1151,6 +1156,9 @@ class MainWindow(QMainWindow):
             self._add_page("drm", DRMKeyPage(manager=self.manager))
         self._add_page("profiles", ProfilePage(manager=self.manager))
         self._add_page("merge", MergePage(manager=self.manager))
+        from ofscraper.gui.pages.tools_page import ToolsPage
+
+        self._add_page("tools", ToolsPage(manager=self.manager))
         self.plugins_page = PluginsPage(manager=self.manager)
         self._add_page("plugins", self.plugins_page)
         self._add_page("help", HelpPage(manager=self.manager))
@@ -1218,6 +1226,7 @@ class MainWindow(QMainWindow):
         app_signals.navigate_to_page.connect(self._on_navigate_signal)
         app_signals.status_message.connect(self._on_status_message)
         app_signals.error_occurred.connect(self._on_error)
+        app_signals.info_report.connect(self._on_info_report)
         app_signals.help_anchor_requested.connect(self._on_help_anchor_requested)
 
         # Scraper workflow navigation
@@ -1333,6 +1342,19 @@ class MainWindow(QMainWindow):
     def _on_error(self, title, message):
         from PyQt6.QtWidgets import QMessageBox
         QMessageBox.critical(self, title, message)
+
+    def _on_info_report(self, title, report):
+        """A report to read (the dry run's): its last paragraph as the
+        message, the whole report under Show Details."""
+        from PyQt6.QtWidgets import QMessageBox
+
+        paragraphs = [p for p in str(report or "").split("\n\n") if p.strip()]
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Information)
+        box.setWindowTitle(title)
+        box.setText("\n\n".join(paragraphs[:1] + paragraphs[-1:]) if len(paragraphs) > 1 else str(report))
+        box.setDetailedText(str(report))
+        box.exec()
 
     @pyqtSlot(set)
     def _on_action_selected(self, actions):

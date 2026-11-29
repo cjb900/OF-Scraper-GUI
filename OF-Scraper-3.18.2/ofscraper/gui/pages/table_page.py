@@ -1279,6 +1279,10 @@ class TablePage(QWidget):
                     if getattr(area_page, "quality_combo", None)
                     else "Default"
                 ),
+                "dry_run": bool(
+                    getattr(area_page, "dry_run_check", None)
+                    and area_page.dry_run_check.isChecked()
+                ),
             }
             app_signals.advanced_scrape_configured.emit(advanced)
         except Exception:
@@ -1299,6 +1303,11 @@ class TablePage(QWidget):
             self.daemon_status_label.setText("Daemon mode active")
         else:
             app_signals.daemon_configured.emit(False, 30.0, False, False)
+        try:
+            refresh = bool(daemon_enabled and area_page.is_daemon_refresh_enabled())
+        except Exception:
+            refresh = False
+        app_signals.daemon_refresh_configured.emit(refresh)
 
         # Emit date range from the filter sidebar — but ONLY when the sidebar
         # date filter is explicitly enabled.  If it is disabled, do NOT emit,

@@ -305,9 +305,10 @@ class AreaSelectorPage(QWidget):
             "Use the level selector to control verbosity."
         )
         self.discord_level_combo = QComboBox()
-        self.discord_level_combo.addItems(["LOW", "NORMAL"])
+        self.discord_level_combo.addItems(["SUMMARY", "LOW", "NORMAL"])
         self.discord_level_combo.setCurrentText("LOW")
         self.discord_level_combo.setToolTip(
+            "SUMMARY: one message per run with its totals (new files, size, failures)\n"
             "LOW: only important messages (warnings, errors, completion)\n"
             "NORMAL: standard progress updates"
         )
@@ -370,6 +371,23 @@ class AreaSelectorPage(QWidget):
         row = QHBoxLayout()
         row.addWidget(self.allow_dupes_check)
         row.addWidget(_make_help_btn("sca-allow-dupes"))
+        row.addStretch()
+        adv_layout.addLayout(row)
+
+        # ofscraper's --dry-run (3.18.1); a one-off, so it isn't saved
+        self.dry_run_check = QCheckBox(
+            "Dry run (count what a download would get; nothing is downloaded or changed)"
+        )
+        apply_font(self.dry_run_check, "Segoe UI", 11)
+        self.dry_run_check.setToolTip(
+            "OF-Scraper's --dry-run. Scans as usual, then reports per creator and area\n"
+            "how many files a download would attempt, with sample paths.\n"
+            "The databases and cache aren't changed (the scan uses copies).\n"
+            "Not with PostgreSQL."
+        )
+        row = QHBoxLayout()
+        row.addWidget(self.dry_run_check)
+        row.addWidget(_make_help_btn("sca-dry-run"))
         row.addStretch()
         adv_layout.addLayout(row)
 
@@ -500,6 +518,25 @@ class AreaSelectorPage(QWidget):
         interval_layout.addWidget(self.daemon_interval)
         interval_layout.addStretch()
         daemon_layout.addLayout(interval_layout)
+
+        # 3.18.2's --refresh-users for the GUI daemon: without it every run
+        # scraped the creators chosen at the start
+        self.daemon_refresh_check = QCheckBox(
+            "Refresh the creator list before each run (picks up new subscriptions)"
+        )
+        apply_font(self.daemon_refresh_check, "Segoe UI", 11)
+        self.daemon_refresh_check.setEnabled(False)
+        self.daemon_refresh_check.setToolTip(
+            "Reads your subscriptions again before each daemon run.\n"
+            "If every creator was selected, new subscriptions are added and\n"
+            "ended ones drop out; otherwise the chosen creators stay, minus any\n"
+            "you're no longer subscribed to. Docker: --refresh-users."
+        )
+        row = QHBoxLayout()
+        row.addWidget(self.daemon_refresh_check)
+        row.addWidget(_make_help_btn("sca-daemon-refresh"))
+        row.addStretch()
+        daemon_layout.addLayout(row)
 
         self.notify_finished_check = QCheckBox("System notification when a run finishes")
         apply_font(self.notify_finished_check, "Segoe UI", 11)
@@ -705,6 +742,8 @@ class AreaSelectorPage(QWidget):
                     self.daemon_interval.setValue(max(1.0, min(1440.0, float(gs["daemon_interval"]))))
                 except (TypeError, ValueError):
                     pass
+            if "daemon_refresh_users" in gs:
+                self.daemon_refresh_check.setChecked(bool(gs["daemon_refresh_users"]))
             if "daemon_notify" in gs:
                 self.notify_check.setChecked(bool(gs["daemon_notify"]))
             if "notify_finished" in gs:
@@ -774,6 +813,7 @@ class AreaSelectorPage(QWidget):
             gs["quality"] = self.quality_combo.currentText()
             gs["daemon_enabled"] = self.daemon_check.isChecked()
             gs["daemon_interval"] = self.daemon_interval.value()
+            gs["daemon_refresh_users"] = self.daemon_refresh_check.isChecked()
             gs["daemon_notify"] = self.notify_check.isChecked()
             gs["notify_finished"] = self.notify_finished_check.isChecked()
             gs["daemon_sound"] = self.sound_check.isChecked()
@@ -799,7 +839,7 @@ class AreaSelectorPage(QWidget):
         "scrape_paid",
         "allow_dupes", "rescrape_all",
         "delete_db", "delete_downloads", "quality",
-        "daemon_enabled", "daemon_interval", "daemon_notify", "daemon_sound",
+        "daemon_enabled", "daemon_interval", "daemon_refresh_users", "daemon_notify", "daemon_sound",
         "notify_finished",
         "after_mode", "after_date", "after_rel_value", "after_rel_unit", "after_enabled",
         "before_mode", "before_date", "before_rel_value", "before_rel_unit", "before_enabled",
@@ -1012,7 +1052,7 @@ class AreaSelectorPage(QWidget):
                     self._block_discord_prompt = True
                     self.discord_updates_check.setChecked(True)
                     saved_level = gs.get("discord_level", "LOW")
-                    if saved_level in ("LOW", "NORMAL"):
+                    if saved_level in ("SUMMARY", "LOW", "NORMAL"):
                         self.discord_level_combo.setCurrentText(saved_level)
                     self._block_discord_prompt = False
             self.discord_level_combo.setEnabled(
@@ -1718,6 +1758,7 @@ class AreaSelectorPage(QWidget):
 
     def _on_daemon_toggled(self, checked):
         self.daemon_interval.setEnabled(checked)
+        self.daemon_refresh_check.setEnabled(checked)
         self.daemon_discord_ping_check.setEnabled(checked)
 
     def _on_daemon_ping_toggled(self, checked: bool):
@@ -1731,6 +1772,9 @@ class AreaSelectorPage(QWidget):
 
     def get_daemon_interval(self):
         return self.daemon_interval.value()
+
+    def is_daemon_refresh_enabled(self):
+        return self.daemon_check.isChecked() and self.daemon_refresh_check.isChecked()
 
     def is_notify_enabled(self):
         return self.notify_check.isChecked()

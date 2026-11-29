@@ -442,6 +442,7 @@ class HelpPage(QWidget):
         self.jump_combo.addItem("Filters", "filters-root")
         self.jump_combo.addItem("Table columns", "table-columns")
         self.jump_combo.addItem("Manage DBs", "manage-dbs")
+        self.jump_combo.addItem("Tools", "tools-page")
         self.jump_combo.addItem("Troubleshooting notes", "troubleshooting")
         self.jump_combo.addItem("Auth Issues", "auth-issues")
         self.jump_combo.addItem("Scraping by Post URL / ID", "manual-url-scrape")

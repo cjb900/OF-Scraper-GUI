@@ -200,6 +200,7 @@ environment:
 - A blank variable leaves that site's tab waiting for a click in noVNC.
 - When either variable is set, `GUI_ARGS` is not used (the log says so). Leave it blank.
 - `--site`, `--config` and `--gui` are set by the tab window for each site and are ignored here.
+- Add `--refresh-users` to a daemon's arguments to read the subscriptions again before each run, so creators you subscribe to later are scraped without restarting the container (and ended ones drop out). Without it, the daemon keeps the creators found when it started.
 - **Fansly and `-ts` / `--sub-status active`:** on Fansly this keeps only creators with a paid subscription that hasn't ended. Creators you follow for free have no subscription, so they're dropped. Leave the flag out to scrape everyone you follow.
 - Discord messages say which site they come from ("OF-Scraper · OnlyFans" / "OF-Scraper · Fansly").
 

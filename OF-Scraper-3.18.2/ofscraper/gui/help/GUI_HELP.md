@@ -33,6 +33,7 @@ Tip: the small **(?)** buttons next to sections will jump you to the matching se
     - [Discord notification level](#sca-discord-level)
   - [Advanced Scrape Options](#sca-advanced-options)
     - [Allow duplicates](#sca-allow-dupes)
+    - [Dry run](#sca-dry-run)
     - [Rescrape everything](#sca-rescrape-all)
     - [Delete model DB](#sca-delete-db)
     - [Delete downloaded files](#sca-delete-downloads)
@@ -40,6 +41,7 @@ Tip: the small **(?)** buttons next to sections will jump you to the matching se
   - [Daemon Mode](#sca-daemon-mode)
     - [Enable daemon mode](#sca-daemon-enable)
     - [Interval](#sca-daemon-interval)
+    - [Refresh the creator list before each run](#sca-daemon-refresh)
     - [System notification when a run finishes](#sca-notify-finished)
     - [System notification when scraping starts](#sca-daemon-notify)
     - [Sound alert when scraping starts](#sca-daemon-sound)
@@ -90,6 +92,7 @@ Tip: the small **(?)** buttons next to sections will jump you to the matching se
 - [DRM Key Creation](#drm-key-creation)
 - [Manage DBs](#manage-dbs)
   - [PostgreSQL (optional)](#postgresql)
+- [Tools](#tools-page)
 - [Troubleshooting notes](#troubleshooting)
   - [GUI crash / hang diagnostics](#troubleshooting-crash)
   - [Docker notes](#troubleshooting-docker)
@@ -283,7 +286,7 @@ For authors, see `ofscraper/plugins/PLUGIN_DEVELOPMENT.md` in the project source
 <a id="nav-left"></a>
 ## Left navigation
 
-Each main page has a colored icon next to its label in the sidebar (for example ⚡ Scraper, 🔑 Authentication, ⚙️ Configuration, 🔒 DRM Key Creation, 👥 Profiles, 🗄️ Manage DBs, 🧩 Plugins, 📖 Help / README). Plugin pages (such as **Live Monitor** or **AI Assistant**) appear below the built-in items when that plugin is loaded.
+Each main page has a colored icon next to its label in the sidebar (for example ⚡ Scraper, 🔑 Authentication, ⚙️ Configuration, 🔒 DRM Key Creation, 👥 Profiles, 🗄️ Manage DBs, 🧰 Tools, 🧩 Plugins, 📖 Help / README). Plugin pages (such as **Live Monitor** or **AI Assistant**) appear below the built-in items when that plugin is loaded.
 
 - **Scraper**: Main workflow for scraping/downloading/liking.
 - **Authentication**: Enter cookies/headers (stored in your profile `auth.json`). Includes **Login in Browser** — an embedded browser that captures credentials automatically on login.
@@ -291,6 +294,7 @@ Each main page has a colored icon next to its label in the sidebar (for example 
 - **Profiles**: Manage profiles (each profile has separate auth + `.data`).
 - **DRM Key Creation**: Automated Widevine L3 key extraction using an Android emulator. Required for scraping DRM-protected content with **Key Mode: manual**.
 - **Manage DBs**: Merge `user_data.db` files, switch to the optional PostgreSQL database (PostgreSQL tab), and see or delete creators in it (PostgreSQL creators tab).
+- **Tools**: OF-Scraper's offline tools: check the setup, check downloaded files, rename files after a format change, and more (see [Tools](#tools-page)).
 - **Plugins**: List installed plugins, enable/disable, open the plugins folder. **Load now** / **Unload now** apply without restarting the app.
 - **Help / README**: This page (one shared page — `?` buttons jump here instead of opening extra windows). Toolbar: **Jump to…**, **Text size** (**A−** / size / **A+** / **Reset**), **About**, **Show Welcome**, **Additional Help**.
 
@@ -499,6 +503,7 @@ How runs look in Discord:
 #### Discord notification level
 When Discord updates are enabled, choose how verbose the notifications are:
 
+- **SUMMARY**: one message per run (each daemon run too): site, profile, creators, new files and their size, failures. Nothing else, and no @here mention. The quietest choice for a daemon.
 - **LOW**: Only important messages — warnings, errors, and run completion summary. Reduces Discord noise.
 - **NORMAL**: Standard progress messages during the scrape (more verbose).
 
@@ -515,6 +520,10 @@ Example:
 - A creator reposts the same media in several posts and you want a copy with each post.
 
 A message that Purchased also lists has the same id there, so it counts as one post and is downloaded once.
+
+<a id="sca-dry-run"></a>
+#### Dry run
+OF-Scraper's `--dry-run`, for download runs. The scan runs as usual, but nothing is downloaded and nothing is changed: the creator databases and the cache are copied for the scan and the copies are removed afterwards. When it ends, a window says how many files a download would attempt, per creator and area, with a few example paths (Show Details has the whole report; it's also in the log). Counts are "up to": size limits and a skip script are only decided during a real download. It doesn't work with PostgreSQL (the run stops and says so), and no Discord summary is sent. It isn't saved with the other options.
 
 <a id="sca-rescrape-all"></a>
 #### Rescrape everything (ignore cache / scan from the beginning)
@@ -579,6 +588,10 @@ Automatically re-runs scraping on a schedule.
 <a id="sca-daemon-interval"></a>
 #### Interval
 Minutes between runs.
+
+<a id="sca-daemon-refresh"></a>
+#### Refresh the creator list before each run
+Reads your subscriptions again before each daemon run (ofscraper's `--refresh-users`). Without it, every run scrapes the creators chosen when the daemon started. If every creator was selected (or the run was started with `--username ALL`), new subscriptions are added and ones that ended drop out, through the same filters and user lists as the first run. If you picked certain creators, they stay, minus any you're no longer subscribed to. If the list can't be read (for example the network is down), the last one is kept. The log says what changed. In Docker, add `--refresh-users` to `GUI_ARGS`, `ONLYFANS_GUI_ARGS` or `FANSLY_GUI_ARGS`.
 
 <a id="sca-notify-finished"></a>
 #### System notification when a run finishes
@@ -1475,6 +1488,24 @@ Open **Manage DBs** and choose the **PostgreSQL creators** tab. It works once th
 - It's all or nothing: if a scrape is writing that creator's rows at the same moment, nothing is deleted and the tab says why.
 - The button is off while this window is scraping. Make sure the other tab and daemon mode aren't scraping either.
 - It can't be undone. Back up first with `pg_dump` if unsure (see docs/postgresql.md on GitHub).
+
+---
+
+<a id="tools-page"></a>
+## Tools
+
+OF-Scraper's offline tools (since 3.18.1), for the tab's site. They work on your downloads and databases without scraping. Pick a tool, a creator where it needs one, and press **Preview** (or **Run**). The output appears below.
+
+Tools that change something only report at first. Their second button (**Mark missing as not downloaded**, **Rename the files**, ...) is available after a preview of the same tool and creator, and not while a scrape is running. Make sure no scrape of that creator is running in either tab, daemon mode included. **Cancel** stops a tool.
+
+- **Check my setup** (`doctor`): checks the config, auth, CDM keys, FFmpeg, folders and database, and says what to fix. **Also test the login** contacts the site.
+- **Check downloaded files** (`verify`): compares a creator's files with the database. Apply marks missing files as not downloaded, so the next scrape gets them again. **Compare file contents** also finds damaged files (slower).
+- **Rename files to the current name format** (`rename_to_format`): after changing the file or folder format in Configuration, renames the existing files instead of downloading them again. It writes an undo file (the output says where). Only for `user_data.db` files, not PostgreSQL.
+- **Move files after a username change** (`move_creator_files`): moves a creator's files from an old name's folder to the current one.
+- **Find files that overwrote each other** (`recover_collisions`): finds downloads saved to the same name; Apply marks them for download again.
+- **Show creators' past usernames** (`creator_names`): every name each creator has been seen with.
+
+The creator list comes from the profile's `user_data.db` files, or from PostgreSQL when the tab uses it (**Refresh list** reads it again). Each tool's full options are in OF-Scraper's `reference/cli.md`.
 
 ---
 

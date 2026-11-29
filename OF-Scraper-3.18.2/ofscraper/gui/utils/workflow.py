@@ -2216,6 +2216,8 @@ class GUIWorkflow:
         self._active_history_snapshot = None
         # Daemon mode settings
         self._daemon_enabled = False
+        self._daemon_refresh_users = False
+        self._select_all_models = False
         self._daemon_interval = 30.0  # minutes
         self._daemon_notify = True
         self._daemon_sound = True
@@ -2256,6 +2258,7 @@ class GUIWorkflow:
         app_signals.scrape_paid_toggled.connect(self._on_scrape_paid)
         app_signals.discord_configured.connect(self._on_discord_configured)
         app_signals.daemon_configured.connect(self._on_daemon_configured)
+        app_signals.daemon_refresh_configured.connect(self._on_daemon_refresh_configured)
         app_signals.stop_daemon_requested.connect(self._on_stop_daemon)
         app_signals.advanced_scrape_configured.connect(self._on_advanced)
         app_signals.date_range_configured.connect(self._on_date_range_configured)
@@ -2292,6 +2295,8 @@ class GUIWorkflow:
         self._selected_mediatypes = list((self._paid_all_options or {}).get("mediatypes") or [])
         self._advanced = {}
         self._daemon_enabled = False
+        self._daemon_refresh_users = False
+        self._select_all_models = False
         self._date_range = {}
 
     def _on_metadata_options(self, options):
@@ -2323,6 +2328,13 @@ class GUIWorkflow:
 
     def _on_models_selected(self, models):
         self._selected_models = models
+        # "every creator" (ALL, or all of them ticked): a daemon that
+        # refreshes the list follows new subscriptions
+        try:
+            names = {m.name.lower() for m in (models or [])}
+            self._select_all_models = bool(names) and names >= self._all_selectable_names()
+        except Exception:
+            self._select_all_models = False
         log.info(f"[GUI Workflow] Models set: {len(models)} models")
         try:
             running = (
@@ -2353,7 +2365,7 @@ class GUIWorkflow:
         self._msg_check_filter = filter_value  # "paid_only", "free_only", or "all"
 
     def _on_discord_configured(self, level: str):
-        self._discord_level = level if level in ("OFF", "LOW", "NORMAL") else "OFF"
+        self._discord_level = level if level in ("OFF", "SUMMARY", "LOW", "NORMAL") else "OFF"
 
     @staticmethod
     def _mute_discord_handler():
@@ -2445,6 +2457,68 @@ class GUIWorkflow:
             f"[GUI Workflow] Daemon: enabled={enabled}, "
             f"interval={interval}min, notify={notify}, sound={sound}"
         )
+
+    def _on_daemon_refresh_configured(self, enabled):
+        self._daemon_refresh_users = bool(enabled)
+        log.info(f"[GUI Workflow] Daemon refreshes the creator list: {bool(enabled)}")
+
+    def _all_selectable_names(self):
+        """Names a selection of "every creator" covers: the loaded creators
+        after the run's filters, without --excluded-username."""
+        import ofscraper.managers.manager as manager_mod
+        import ofscraper.utils.args.accessors.read as read_args
+
+        mm = manager_mod.Manager.current_model_manager
+        models = mm._apply_filters()
+        excluded = {
+            str(x).strip().lower()
+            for x in (getattr(read_args.retriveArgs(), "excluded_username", None) or [])
+        }
+        return {m.name.lower() for m in models if m.name.lower() not in excluded}
+
+    def _refresh_daemon_models(self):
+        """Before a daemon run: read the subscriptions again (3.18.2's
+        --refresh-users). A selection of every creator follows the new list;
+        a chosen few stay, minus any no longer subscribed. On any failure the
+        last list is kept."""
+        from ofscraper.gui.utils import model_fetch
+        import ofscraper.managers.manager as manager_mod
+        import ofscraper.utils.settings as settings_mod
+
+        before = {m.name.lower(): m for m in (self._selected_models or [])}
+        try:
+            userlist = [
+                str(u) for u in (getattr(settings_mod.get_settings(), "userlist", None) or [])
+                if u and str(u).lower() not in ("main", "ofscraper.main")
+            ]
+            models = model_fetch.dicts_to_models(
+                model_fetch.fetch_subscription_models(userlist=userlist)
+            )
+            if not models:
+                raise RuntimeError("the creator list came back empty")
+            manager_mod.Manager.current_model_manager.all_subs_dict = models
+            keep = self._all_selectable_names()
+        except Exception as e:
+            log.warning(f"[GUI Daemon] Couldn't refresh the creator list ({e}); keeping the last one")
+            return
+        current = {m.name.lower(): m for m in models}
+        if self._select_all_models:
+            chosen = [current[n] for n in sorted(keep)]
+        else:
+            chosen = [current[n] for n in before if n in keep]
+        if not chosen:
+            log.warning("[GUI Daemon] The refreshed creator list has none of the selected creators; keeping the last one")
+            return
+        added = sorted(set(m.name for m in chosen) - set(m.name for m in before.values()))
+        dropped = sorted(set(m.name for m in before.values()) - set(m.name for m in chosen))
+        self._selected_models = chosen
+        msg = f"[GUI Daemon] Creator list refreshed: {len(chosen)} creator(s)"
+        if added:
+            msg += f"; new: {', '.join(added)}"
+        if dropped:
+            msg += f"; no longer included: {', '.join(dropped)}"
+        log.info(msg)
+        app_signals.log_message.emit("INFO", msg)
 
     def _on_stop_daemon(self):
         self._daemon_stop.set()
@@ -2851,6 +2925,9 @@ class GUIWorkflow:
             self._launch_excluded = list(getattr(args, "excluded_username", None) or [])
         # The all-purchased exclude box must not keep hiding models in later runs.
         args.excluded_username = list(self._launch_excluded)
+        # a dry run is one download run's choice; the check, URL and
+        # all-purchased paths below return before it's set again
+        args.dry_run = False
 
         # Manual URL / post-ID mode — set command=manual and skip everything else
         if self._selected_actions == {"manual_url"}:
@@ -2951,6 +3028,10 @@ class GUIWorkflow:
             allow_dupes = bool((self._baseline_args or {}).get("allow_dupe_downloads", False))
         rescrape_all = bool(self._advanced.get("rescrape_all"))
         args.allow_dupe_downloads = allow_dupes
+        # --dry-run only means something for a download
+        args.dry_run = bool(self._advanced.get("dry_run")) and "download" in (
+            getattr(args, "action", None) or []
+        )
 
         # Video quality filter (-q / --quality)
         if "quality" in self._advanced:
@@ -3946,14 +4027,29 @@ class GUIWorkflow:
                         except Exception:
                             pass
                         log.debug("[DIAG] About to call scraping_manager.runner()")
+                        import ofscraper.utils.dry_run as _dry_run
+
+                        # upstream checks this where the CLI starts; the GUI
+                        # calls the runner itself (a dry run can't copy a
+                        # PostgreSQL database, so it would write to it)
+                        if _dry_run.active() and _dry_run.refuse_reason():
+                            raise RuntimeError(_dry_run.refuse_reason())
                         try:
                             scraping_manager.runner()
+                            if _dry_run.active():
+                                _report = _dry_run.report()
+                                _dry_run.finish()  # logs it, removes the copies
+                                app_signals.info_report.emit("Dry run", _report)
                         except Exception as _runner_err:
                             import traceback as _tb3
                             log.debug(f"[DIAG] runner() RAISED: {_runner_err}\n{_tb3.format_exc()}")
                             raise
                         finally:
                             log.debug("[DIAG] runner() exited (finally block)")
+                            if _dry_run.active():
+                                # a failed dry run leaves its copies otherwise
+                                _dry_run.reset()
+                                _dry_run.cleanup()
                             if _orig_process_paid_dict is not None:
                                 try:
                                     import ofscraper.data.posts.scrape_paid as _spm
@@ -4106,11 +4202,20 @@ class GUIWorkflow:
                             )
                             or "OFF"
                         ).upper()
-                        if _from_settings in ("LOW", "NORMAL"):
+                        if _from_settings in ("SUMMARY", "LOW", "NORMAL"):
                             _discord_for_summary = _from_settings
                     except Exception:
                         pass
-                if _discord_for_summary != "OFF":
+                # SUMMARY: ofscraper's run record already posted the run's one
+                # summary message (scrape_context -> run_record.finish)
+                try:
+                    import ofscraper.utils.dry_run as _dr
+
+                    if _dr.active():
+                        _discord_for_summary = "OFF"  # a dry run downloads nothing
+                except Exception:
+                    pass
+                if _discord_for_summary not in ("OFF", "SUMMARY"):
                     try:
                         import logging as _dlog
                         # Briefly re-enable Discord just for this summary.
@@ -4314,6 +4419,9 @@ class GUIWorkflow:
                     )
                     app_signals.daemon_stopped.emit()
                     break
+
+                if self._daemon_refresh_users:
+                    self._refresh_daemon_models()
 
                 # Re-set args for the next run (in case usernames need refresh)
                 try:

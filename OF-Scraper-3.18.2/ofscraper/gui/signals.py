@@ -20,7 +20,7 @@ class AppSignals(QObject):
     scrape_paid_toggled = pyqtSignal(bool)
     scrape_labels_toggled = pyqtSignal(bool)
     advanced_scrape_configured = pyqtSignal(object)  # dict of advanced options
-    discord_configured = pyqtSignal(str)   # discord level: "OFF", "LOW", or "NORMAL"
+    discord_configured = pyqtSignal(str)   # discord level: "OFF", "SUMMARY", "LOW" or "NORMAL"
     check_options_changed = pyqtSignal(dict)  # {"fresh", "disk"} for the check actions
     msg_check_include_free_toggled = pyqtSignal(str)  # "paid_only" | "free_only" | "all"
     metadata_options_changed = pyqtSignal(dict)  # {"mode", "mark_stray", "hash"} for the metadata action
@@ -79,6 +79,7 @@ class AppSignals(QObject):
 
     # Daemon mode
     daemon_configured = pyqtSignal(bool, float, bool, bool)  # enabled, interval_min, notify, sound
+    daemon_refresh_configured = pyqtSignal(bool)  # re-read the creator list before each daemon run
     daemon_next_run = pyqtSignal(str)  # countdown text like "Next run in 12:34 (≈ 9:52 PM)"
     daemon_last_run = pyqtSignal(str)  # compact last-run chip e.g. "Last run #2: 42 dl · 1 fail"
     daemon_run_starting = pyqtSignal(int)  # run number (emitted when a daemon re-run begins)
@@ -98,6 +99,7 @@ class AppSignals(QObject):
     # Status
     status_message = pyqtSignal(str)  # status bar text
     error_occurred = pyqtSignal(str, str)  # title, message
+    info_report = pyqtSignal(str, str)  # title, report text (e.g. the dry run report)
 
     # Theme
     theme_changed = pyqtSignal(bool)  # True = dark, False = light

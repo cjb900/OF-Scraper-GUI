@@ -1,0 +1,334 @@
+"""Tools page: ofscraper's offline tools (doctor, verify, rename_to_format,
+move_creator_files, recover_collisions, creator_names) for this tab's site.
+
+A tool that changes something runs as a preview first; Apply (after a
+preview of the same tool and creator, and with no scrape running) runs it
+again with --apply. Output streams into the box below, as on Manage DBs.
+"""
+
+from __future__ import annotations
+
+import logging
+
+from PyQt6.QtCore import QProcess, QProcessEnvironment
+from PyQt6.QtGui import QFont
+from PyQt6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QHBoxLayout,
+    QLabel,
+    QMessageBox,
+    QPlainTextEdit,
+    QVBoxLayout,
+    QWidget,
+)
+
+from ofscraper.gui.signals import app_signals
+from ofscraper.gui.utils import tools_runner as tr
+from ofscraper.gui.utils.ui_scale import apply_font, style_page_title
+from ofscraper.gui.widgets.styled_button import StyledButton
+
+log = logging.getLogger("shared")
+
+
+def _site() -> str:
+    from ofscraper.gui import site_context
+
+    return "fansly" if site_context.is_fansly() else "onlyfans"
+
+
+def _site_label() -> str:
+    return "Fansly" if _site() == "fansly" else "OnlyFans"
+
+
+class ToolsPage(QWidget):
+    def __init__(self, manager=None, parent=None):
+        super().__init__(parent)
+        self.manager = manager
+        self._process = None
+        self._job = None  # (tool id, creator name, apply)
+        self._previewed = None  # (tool id, creator name) of the last good preview
+        self._scraping = False
+        self._creators: list[tr.Creator] = []
+        self._option_boxes: dict[str, QCheckBox] = {}
+        self._setup_ui()
+        app_signals.scrape_started.connect(lambda: self._set_scraping(True))
+        app_signals.scraping_finished.connect(lambda: self._set_scraping(False))
+        self._on_tool_changed()
+
+    # --- layout --------------------------------------------------------------------
+
+    def _setup_ui(self):
+        page = QVBoxLayout(self)
+        page.setContentsMargins(24, 24, 24, 24)
+        page.setSpacing(12)
+
+        header = QLabel("Tools")
+        style_page_title(header)
+        page.addWidget(header)
+        intro = QLabel(
+            f"OF-Scraper's offline tools for {_site_label()}: they work on your "
+            "downloads and databases without scraping. Tools that change something "
+            "show a preview first."
+        )
+        intro.setWordWrap(True)
+        page.addWidget(intro)
+
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Tool:"))
+        self.tool_combo = QComboBox()
+        for tool in tr.TOOLS:
+            self.tool_combo.addItem(tool.label, tool.id)
+        self.tool_combo.currentIndexChanged.connect(self._on_tool_changed)
+        row.addWidget(self.tool_combo, 1)
+        page.addLayout(row)
+
+        self.what_label = QLabel()
+        self.what_label.setWordWrap(True)
+        page.addWidget(self.what_label)
+
+        crow = QHBoxLayout()
+        self.creator_label = QLabel("Creator:")
+        crow.addWidget(self.creator_label)
+        self.creator_combo = QComboBox()
+        self.creator_combo.setMinimumWidth(260)
+        self.creator_combo.currentIndexChanged.connect(lambda _i: self._update_buttons())
+        crow.addWidget(self.creator_combo, 1)
+        self.refresh_btn = StyledButton("Refresh list")
+        self.refresh_btn.clicked.connect(self.refresh_creators)
+        crow.addWidget(self.refresh_btn)
+        page.addLayout(crow)
+
+        self.options_row = QVBoxLayout()
+        page.addLayout(self.options_row)
+
+        brow = QHBoxLayout()
+        self.preview_btn = StyledButton("Preview")
+        self.preview_btn.clicked.connect(lambda: self._run(apply=False))
+        brow.addWidget(self.preview_btn)
+        self.apply_btn = StyledButton("Apply", primary=True)
+        self.apply_btn.clicked.connect(lambda: self._run(apply=True))
+        brow.addWidget(self.apply_btn)
+        brow.addStretch()
+        self.cancel_btn = StyledButton("Cancel")
+        self.cancel_btn.clicked.connect(self._on_cancel)
+        brow.addWidget(self.cancel_btn)
+        page.addLayout(brow)
+
+        page.addWidget(QLabel("Output:"))
+        self.output = QPlainTextEdit()
+        self.output.setReadOnly(True)
+        self.output.setPlaceholderText("The tool's output appears here...")
+        mono = QFont("Consolas")
+        mono.setStyleHint(QFont.StyleHint.Monospace)
+        self.output.setFont(mono)
+        apply_font(self.output, "Consolas", 10)
+        page.addWidget(self.output, 1)
+
+    # --- state ---------------------------------------------------------------------
+
+    def _tool(self) -> tr.Tool:
+        return tr.TOOLS_BY_ID[self.tool_combo.currentData()]
+
+    def _creator(self) -> tr.Creator | None:
+        i = self.creator_combo.currentIndex()
+        return self._creators[i] if 0 <= i < len(self._creators) else None
+
+    def _postgres(self) -> bool:
+        try:
+            from ofscraper.gui.utils import postgres_setup as pg
+
+            return bool(pg.enabled())
+        except Exception:
+            return False
+
+    def _set_scraping(self, on):
+        self._scraping = bool(on)
+        self._update_buttons()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if not self._creators:
+            self.refresh_creators()
+
+    def refresh_creators(self):
+        self._creators = []
+        try:
+            if self._postgres():
+                from ofscraper.gui.utils import postgres_setup as pg
+
+                self._creators = tr.postgres_creators(pg.active_url(), _site())
+            else:
+                from ofscraper.gui.utils import postgres_setup as pg
+
+                self._creators = tr.local_creators(pg.default_data_folder())
+        except Exception as e:
+            self._say(f"Couldn't list the creators: {e}")
+        current = self.creator_combo.currentText()
+        self.creator_combo.blockSignals(True)
+        self.creator_combo.clear()
+        for c in self._creators:
+            self.creator_combo.addItem(c.name)
+        if current:
+            i = self.creator_combo.findText(current)
+            if i >= 0:
+                self.creator_combo.setCurrentIndex(i)
+        self.creator_combo.blockSignals(False)
+        self._update_buttons()
+
+    def _on_tool_changed(self, *_):
+        tool = self._tool()
+        what = tool.what
+        if self._postgres() and not tool.postgres:
+            what += "\n\nThis tool works on user_data.db files only; this tab uses PostgreSQL."
+        self.what_label.setText(what)
+        for w in (self.creator_label, self.creator_combo, self.refresh_btn):
+            w.setVisible(tool.needs_creator)
+        while self.options_row.count():
+            item = self.options_row.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
+        self._option_boxes = {}
+        for flag, label, tip in tool.options:
+            box = QCheckBox(label)
+            box.setToolTip(tip)
+            self.options_row.addWidget(box)
+            self._option_boxes[flag] = box
+        self.preview_btn.setText("Preview" if tool.can_apply else "Run")
+        self.apply_btn.setText(tool.apply_label)
+        self.apply_btn.setVisible(tool.can_apply)
+        self._previewed = None
+        self._update_buttons()
+
+    def _update_buttons(self):
+        tool = self._tool()
+        busy = self._process is not None
+        creator = self._creator()
+        has_creator = (not tool.needs_creator) or creator is not None
+        usable = not (self._postgres() and not tool.postgres)
+        self.preview_btn.setEnabled(not busy and has_creator and usable)
+        previewed = self._previewed == (tool.id, creator.name if creator else "")
+        self.apply_btn.setEnabled(
+            not busy and has_creator and usable and tool.can_apply and previewed and not self._scraping
+        )
+        self.apply_btn.setToolTip(
+            "Wait for the scrape to finish" if self._scraping
+            else "" if previewed else "Run the preview first"
+        )
+        self.cancel_btn.setEnabled(busy)
+        self.tool_combo.setEnabled(not busy)
+        self.creator_combo.setEnabled(not busy)
+
+    # --- running -------------------------------------------------------------------
+
+    def _say(self, text):
+        try:
+            from ofscraper.gui.utils.privacy_mode import redact_log_message
+
+            text = redact_log_message(text)
+        except Exception:
+            pass
+        self.output.appendPlainText(text)
+
+    def _command(self, apply):
+        import ofscraper.utils.paths.common as common_paths
+        from ofscraper.gui.utils import postgres_setup as pg
+
+        try:
+            import ofscraper.utils.profiles.data as profile_data
+
+            profile = str(profile_data.get_active_profile() or "")
+        except Exception:
+            profile = ""
+        options = [flag for flag, box in self._option_boxes.items() if box.isChecked()]
+        return tr.build_command(
+            self._tool().id,
+            python=pg.python_command(),
+            site=_site(),
+            config=str(common_paths.get_config_path()),
+            profile=profile,
+            creator=self._creator(),
+            postgres=self._postgres(),
+            data_dir=pg.default_data_folder(),
+            apply=apply,
+            options=options,
+        )
+
+    def _run(self, apply):
+        if self._process is not None:
+            return
+        tool = self._tool()
+        creator = self._creator()
+        if apply:
+            if self._scraping:
+                QMessageBox.warning(self, "Tools", "Wait for the scrape to finish first.")
+                return
+            who = f" for {creator.name}" if creator else ""
+            if QMessageBox.question(
+                self,
+                "Tools",
+                f"{tool.apply_label}{who}?\n\n{tool.apply_warning}\n\n"
+                "Make sure no scrape is running for this creator in either tab "
+                "(including daemon mode).",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            ) != QMessageBox.StandardButton.Yes:
+                return
+        try:
+            command = self._command(apply)
+        except Exception as e:
+            self._say(str(e))
+            return
+        from ofscraper.gui.utils import postgres_setup as pg
+
+        proc = QProcess(self)
+        env = QProcessEnvironment()
+        for k, v in pg.command_environment(pg.active_url() if self._postgres() else None).items():
+            env.insert(k, v)
+        proc.setProcessEnvironment(env)
+        proc.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
+        proc.readyReadStandardOutput.connect(self._read)
+        proc.finished.connect(self._finished)
+        proc.errorOccurred.connect(self._process_error)
+        self._process = proc
+        self._job = (tool.id, creator.name if creator else "", apply)
+        self._say(f"\n$ {pg.shown_command(command)}")
+        log.info(f"[GUI Tools] {pg.shown_command(command)}")
+        self._update_buttons()
+        proc.start(command[0], command[1:])
+
+    def _read(self):
+        if self._process is None:
+            return
+        data = bytes(self._process.readAllStandardOutput()).decode("utf-8", "replace")
+        self._say(data.rstrip("\n"))
+
+    def _process_error(self, error):
+        if error == QProcess.ProcessError.FailedToStart and self._process is not None:
+            self._say("Couldn't start the tool.")
+            self._process = None
+            self._job = None
+            self._update_buttons()
+
+    def _finished(self, code, _status=None):
+        tool_id, name, apply = self._job or (None, "", False)
+        self._process = None
+        self._job = None
+        tool = tr.TOOLS_BY_ID.get(tool_id)
+        if code not in (0, None):
+            self._say(f"(exit code {code})")
+        if tool and tool.can_apply:
+            if apply:
+                self._previewed = None
+                self._say("Done." if code == 0 else "It didn't finish; see the output above.")
+            elif code == 0:
+                self._previewed = (tool_id, name)
+                self._say(f"Preview done: press \"{tool.apply_label}\" to do it.")
+            else:
+                self._previewed = None
+        self._update_buttons()
+
+    def _on_cancel(self):
+        if self._process is not None:
+            self._say("Cancelling...")
+            self._process.kill()
