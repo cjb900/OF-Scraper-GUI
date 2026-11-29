@@ -21,7 +21,8 @@ def get_my_info():
     global currentData
     global currentProfile
     profile_site = (get_active_profile(), sites.current_site())
-    if currentProfile != profile_site:
+    # also when the last request brought nothing in (ours: try it again)
+    if currentProfile != profile_site or currentData is None:
         import ofscraper.data.api.me as me
 
         # remember the profile only once its data is in, so a failed

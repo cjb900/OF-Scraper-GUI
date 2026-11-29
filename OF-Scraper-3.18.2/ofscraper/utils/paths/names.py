@@ -192,21 +192,65 @@ def unix_byte_size(text) -> int:
     return total_size
 
 
+# NTFS limit for one file or folder name, in UTF-16 units
+WINDOWS_MAX_NAME_CHARS = 255
+
+_long_paths_enabled = None
+
+
+def windows_long_paths_enabled() -> bool:
+    """True when this Python process may use paths over 260 characters.
+
+    RtlAreLongPathsEnabled checks both the LongPathsEnabled registry setting
+    and the program's manifest, so it's only True when long paths really work.
+    """
+    global _long_paths_enabled
+    if _long_paths_enabled is None:
+        try:
+            import ctypes
+
+            fn = ctypes.windll.ntdll.RtlAreLongPathsEnabled
+            fn.restype = ctypes.c_ubyte
+            _long_paths_enabled = bool(fn())
+        except Exception:
+            _long_paths_enabled = False
+        log.debug(f"Windows long paths enabled: {_long_paths_enabled}")
+    return _long_paths_enabled
+
+
+def windows_path_length(text) -> int:
+    """Length as Windows counts it: UTF-16 code units (an emoji counts 2)."""
+    return windows_byte_size(text) // 2
+
+
 def truncate_windows(path, keep_suffix: str = "") -> pathlib.Path:
-    """Shorten ``path``'s filename to fit ``WINDOWS_MAX_PATH_BYTES`` (whole path)."""
+    """Shorten ``path``'s filename to fit Windows' limit: with long paths on,
+    the name's own 255 units; otherwise ``WINDOWS_MAX_PATH_BYTES`` for the
+    whole path."""
+    # read by Windows' rules whatever system this runs on (the same thing on
+    # Windows), so the tests check it on Linux too
     path = pathlib.PureWindowsPath(ntpath.normpath(path))
-    limit = of_env.getattr("WINDOWS_MAX_PATH_BYTES")
-    if windows_byte_size(path) <= limit:
-        return pathlib.Path(str(path))
     dir_part = path.parent
-    file_part, ext = split_extension(path.name, keep_suffix)
-    sep = "" if str(dir_part).endswith(ntpath.sep) else ntpath.sep
-    max_bytes = (
-        limit
-        - windows_byte_size(dir_part)
-        - windows_byte_size(sep)
-        - windows_byte_size(ext)
-    )
+    if windows_long_paths_enabled():
+        # long paths on: only the name itself is limited (255 units)
+        if windows_path_length(path.name) <= WINDOWS_MAX_NAME_CHARS:
+            return pathlib.Path(str(path))
+        file_part, ext = split_extension(path.name, keep_suffix)
+        max_bytes = 2 * WINDOWS_MAX_NAME_CHARS - windows_byte_size(ext)
+    else:
+        limit = of_env.getattr("WINDOWS_MAX_PATH_BYTES")
+        if windows_byte_size(path) <= limit:
+            return pathlib.Path(str(path))
+        file_part, ext = split_extension(path.name, keep_suffix)
+        # the whole path counts: the folder, the separator after it (a drive or
+        # share root such as C:\ already ends with one), the extension
+        sep = "" if str(dir_part).endswith(ntpath.sep) else ntpath.sep
+        max_bytes = (
+            limit
+            - windows_byte_size(dir_part)
+            - windows_byte_size(sep)
+            - windows_byte_size(ext)
+        )
     name = longest_fitting(file_part, windows_byte_size, max_bytes)
     if not ext:
         # Windows drops trailing spaces and dots from a name

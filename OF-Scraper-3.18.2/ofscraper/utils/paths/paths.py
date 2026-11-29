@@ -41,14 +41,14 @@ def set_directory(path: Path):
 
 
 def temp_cleanup():
+    if not of_env.getattr("BATCH_TEMPFILE_CLEANUP"):
+        return
     from ofscraper.commands.scraper.actions.download import stop
 
     if stop.requested.is_set():
         return
     if dry_run.active():
         return  # a dry run deletes nothing
-    if not of_env.getattr("BATCH_TEMPFILE_CLEANUP"):
-        return
     if not settings.get_settings().auto_resume:
         log.info("Cleaning up temp files\n\n")
         root = data.get_TempDir()
@@ -77,6 +77,11 @@ _mac_name_size = names.mac_name_size
 _linux_truncateHelper = names.truncate_linux
 get_string_byte_size_unix = names.unix_byte_size
 get_string_byte_size_windows = names.windows_byte_size
+
+# the patch's Windows long-paths support (in names.truncate_windows)
+WINDOWS_MAX_NAME_CHARS = names.WINDOWS_MAX_NAME_CHARS
+windows_long_paths_enabled = names.windows_long_paths_enabled
+windows_path_length = names.windows_path_length
 
 
 def validate_directory_parts(parts):

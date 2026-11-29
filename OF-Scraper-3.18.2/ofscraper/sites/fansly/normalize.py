@@ -139,6 +139,42 @@ def direct_url(media):
     return None
 
 
+# the longest side of a picture shown rather than saved (Discord, the model list)
+PREVIEW_MAX_SIDE = 1024
+
+
+def preview_url(media, max_side=PREVIEW_MAX_SIDE):
+    """A picture's link for showing it: its own file when that is small
+    enough, else its largest variant (Fansly's smaller copies) that is, else
+    its own file. An avatar's original can be a full-size photo: Discord's
+    desktop and web clients showed an empty box for it, its phone app the
+    picture. Downloads keep the original (profile_items)."""
+    if not isinstance(media, dict):
+        return None
+    own = direct_url(media)
+    try:
+        if own and max(int(media.get("width") or 0), int(media.get("height") or 0)) in range(1, max_side + 1):
+            return own
+    except (TypeError, ValueError):
+        pass
+    best = None
+    for variant in media.get("variants") or []:
+        if not isinstance(variant, dict):
+            continue
+        if variant.get("mimetype") and media_type(variant.get("mimetype")) != "photo":
+            continue
+        try:
+            w, h = int(variant.get("width") or 0), int(variant.get("height") or 0)
+        except (TypeError, ValueError):
+            continue
+        url = direct_url(variant)
+        if not url or not w or not h or max(w, h) > max_side:
+            continue
+        if best is None or w * h > best[0]:
+            best = (w * h, url)
+    return best[1] if best else own
+
+
 def file_url(media):
     """The item's URL: for a video, its largest MP4 (its own or a variant's),
     else its best HLS or DASH stream; for anything else, its own file.
@@ -519,6 +555,48 @@ def labels(walls, has_main_wall=None):
     return out
 
 
+# a creator's profile pictures, in the order OnlyFans lists them
+PROFILE_MEDIA = ("avatar", "banner")
+
+
+def profile_items(account):
+    """The creator's avatar and banner as OnlyFans-shaped "Profile" items.
+
+    Each picture is its own item, as on OnlyFans. Its id is the Fansly media
+    id, which stays the same while the picture does: the link is signed and
+    changes on every request, so it can't name the file (OnlyFans names
+    profile items after a hash of the link). A new avatar or banner has a new
+    id, so it's downloaded as a new file and the old one is kept.
+    """
+    out = []
+    seen = set()
+    text = strip_fansly_markup(account.get("about")) or ""
+    for key in PROFILE_MEDIA:
+        media = account.get(key)
+        if not isinstance(media, dict) or media.get("id") is None:
+            continue
+        if str(media["id"]) in seen:
+            continue
+        seen.add(str(media["id"]))
+        found = media_dict(media, media, False, True)
+        if not found or not found["files"]["full"]["url"]:
+            continue
+        created = found["createdAt"]
+        out.append(
+            {
+                "id": int(media["id"]),
+                "text": text,
+                "createdAt": created,
+                "postedAt": created,
+                "price": 0,
+                "isOpened": True,
+                "responseType": "Profile",
+                "media": [found],
+            }
+        )
+    return out
+
+
 def model(account):
     """An OnlyFans-shaped model dict (what ``Model`` reads) from a Fansly account."""
     subscription = account.get("subscription") or {}
@@ -529,7 +607,8 @@ def model(account):
         "id": int(account["id"]),
         "username": account.get("username"),
         "name": account.get("displayName") or account.get("username"),
-        "avatar": direct_url(avatar) if avatar else None,
+        # shown, not saved: a display-size copy (preview_url)
+        "avatar": preview_url(avatar) if avatar else None,
         "header": direct_url(header) if header else None,
         "currentSubscribePrice": (price or 0) / 1000,
         "subscribePrice": (price or 0) / 1000,
