@@ -208,3 +208,14 @@ def test_a_failed_run_is_marked_and_shown():
     assert "self._last_run_failed = True" in block
     assert 'app_signals.error_occurred.emit("Scraper Error", str(e))' in block
     assert "if not self._daemon_enabled:" in block
+
+
+def test_manual_url_runs_start_with_cleared_totals():
+    # n8: the manual command doesn't clear the activity stats (a scrape does
+    # in prepare()), so a second URL run's summary counted the first's too
+    from ofscraper.gui.utils import workflow
+
+    src = inspect.getsource(workflow)
+    i = src.index("_url_dicts = _manual_cmd.manual_download()")
+    before = src[i - 700:i]
+    assert "clear_scraper_activity_stats()" in before

@@ -3585,6 +3585,15 @@ class GUIWorkflow:
                     if self._selected_actions == {"manual_url"}:
                         import ofscraper.commands.manual as _manual_cmd
 
+                        # a scrape clears these in prepare(); the manual
+                        # command doesn't (a CLI run is one process), so in
+                        # the GUI the summary added up every URL run (n8)
+                        try:
+                            import ofscraper.managers.manager as _manager_mod
+
+                            _manager_mod.Manager.stats_manager.clear_scraper_activity_stats()
+                        except Exception as _stats_err:
+                            log.debug(f"[GUI Manual URL] stats not cleared: {_stats_err}")
                         _url_dicts = _manual_cmd.manual_download() or {}
                         try:
                             apply_manual_url_gui_state(self, _url_dicts)
