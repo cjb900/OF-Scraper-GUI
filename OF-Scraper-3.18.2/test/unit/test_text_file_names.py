@@ -61,3 +61,17 @@ def test_no_undefined_names_in_the_package():
     done = subprocess.run([ruff, "check", "--no-cache", "--select", "F821,F823", "ofscraper"],
                           cwd=root, capture_output=True, text=True)
     assert done.returncode == 0, done.stdout[-3000:]
+
+
+def test_text_is_written_when_no_media_is_new():
+    # the GUI skipped the download step when no media was new, and with it
+    # the text files that ofscraper writes before looking at the media
+    import inspect
+
+    import ofscraper.gui.utils.workflow as wf
+
+    src = inspect.getsource(wf)
+    i = src.index('f"Skipping download for {username}: no media to download"')
+    before = src[i - 900:i]
+    assert "await textDownloader(posts, username=username)" in before
+    assert 'getattr(_settings.get_settings(), "text", False)' in before

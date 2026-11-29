@@ -2061,6 +2061,16 @@ def _make_gui_scraper_manager():
                 for action in actions:
                     if action == "download":
                         if not media:
+                            # ofscraper writes the text files before it looks
+                            # at the media (process_dicts); skipping straight
+                            # past it left Include Post Text with nothing
+                            # when no media was new
+                            if getattr(_settings.get_settings(), "text", False) and posts:
+                                from ofscraper.commands.scraper.actions.download.utils.text import (
+                                    textDownloader,
+                                )
+
+                                await textDownloader(posts, username=username)
                             app_signals.log_message.emit(
                                 "WARNING",
                                 f"Skipping download for {username}: no media to download",
