@@ -263,7 +263,7 @@ Buttons:
 
 - **Save & Test** — saves and checks the login with Fansly. A failure is explained in plain words: the token is invalid, expired or signed out; the user agent doesn't match the browser the token came from; Fansly is limiting requests; or the network can't reach Fansly
 - **Save** — keeps your edits without checking
-- **Clear** — removes the saved token and user agent, and can sign the built-in browser out of Fansly
+- **Clear** — removes the saved token and user agent from the GUI. Tick **Also sign out of Fansly in the built-in browser** to sign out the GUI's login browser too (off by default); your own browsers are never touched
 - **Open fansly_auth.json** — opens the file (`~/.config/ofscraper/fansly/main_profile/fansly_auth.json`); **Open folder** opens the folder it's in; **Reload** reads it again
 
 ### Auth failure handling

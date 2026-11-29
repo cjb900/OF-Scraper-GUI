@@ -448,6 +448,12 @@ class MainWindow(QMainWindow):
                             _key_warn._session_skip_scrape_warning = True
                         except Exception:
                             pass
+                        try:
+                            import ofscraper.gui.utils.config_validation as _cfg_check
+
+                            _cfg_check._unattended = True
+                        except Exception:
+                            pass
                         self.table_page._on_start_scraping()
                     except Exception:
                         pass

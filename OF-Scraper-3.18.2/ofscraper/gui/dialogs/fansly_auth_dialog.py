@@ -454,9 +454,14 @@ class FanslyAuthPage(QWidget):
             "Fansly scrapes won't work until you sign in again."
         )
         sign_out = QCheckBox("Also sign out of Fansly in the built-in browser")
-        sign_out.setChecked(True)
+        # Clear clears the GUI's saved credentials; signing out of the
+        # built-in browser too is a choice, not the default. Your own
+        # browsers are never touched.
+        sign_out.setChecked(False)
         sign_out.setToolTip(
-            "Otherwise \"Log in with browser\" signs straight back in with the same session."
+            "Signs out the GUI's built-in login browser (\"Log in with browser\"), "
+            "so it doesn't sign straight back in with the same session. "
+            "Your own browsers aren't affected."
         )
         box.setCheckBox(sign_out)
         clear_btn = box.addButton("Clear", QMessageBox.ButtonRole.DestructiveRole)

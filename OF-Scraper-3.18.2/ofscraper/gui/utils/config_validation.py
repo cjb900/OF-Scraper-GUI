@@ -372,10 +372,30 @@ def show_config_validation_dialog(
     return True
 
 
+# set by an unattended start (Docker ONLYFANS_GUI_ARGS / FANSLY_GUI_ARGS /
+# GUI_ARGS): nobody is there to answer a dialog, so the result is logged
+_unattended = False
+
+
 def confirm_config_for_scrape(parent=None) -> bool:
     """Validate on-disk config before starting a scrape. Returns False to abort."""
     result = validate_config()
     if result.ok and not result.has_warnings:
+        return True
+    if _unattended:
+        # a dialog here waited forever in a container (n12): warnings go to
+        # the log and the run goes on; errors stop it with the reason
+        if result.errors:
+            log.error(
+                "[GUI] Auto-start stopped: the configuration has problems a scrape "
+                "can't run with. Fix them in Configuration (or config.json):\n"
+                f"{result.format_errors()}"
+            )
+            return False
+        log.warning(
+            "[GUI] Auto-start: configuration warnings (starting anyway):\n"
+            f"{result.format_warnings()}"
+        )
         return True
     try:
         from PyQt6.QtWidgets import QApplication

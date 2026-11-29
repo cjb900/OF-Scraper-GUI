@@ -170,7 +170,7 @@ The App Browser keeps its login in `/tmp`, which the compose file makes a RAM-on
 
 ## Auto-starting a scrape (`GUI_ARGS`)
 
-`GUI_ARGS` is added after `ofscraper --gui` when the container starts. With enough flags, the GUI skips the wizard and starts scraping, without any clicks: confirmation, disk-space and remote-key dialogs are skipped for these unattended starts.
+`GUI_ARGS` is added after `ofscraper --gui` when the container starts. With enough flags, the GUI skips the wizard and starts scraping, without any clicks: confirmation, disk-space and remote-key dialogs are skipped for these unattended starts. Configuration warnings (for example an FFmpeg path that doesn't exist in the container) are written to the log and the scrape starts anyway; a configuration error that makes scraping impossible stops the auto-start with the reason in the log (`logging/gui-docker.log`).
 
 ```yaml
 environment:

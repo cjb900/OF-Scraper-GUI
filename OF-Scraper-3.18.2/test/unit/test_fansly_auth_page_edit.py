@@ -109,6 +109,19 @@ def test_clear_removes_the_credentials(page, monkeypatch, sign_out):
     assert page.browser_dir.exists() is not sign_out
 
 
+def test_clear_keeps_the_browser_signed_in_unless_ticked(page, monkeypatch):
+    # Clear clears the GUI's saved credentials; the sign-out box starts unticked
+    class AsIs(FakeBox):
+        def exec(self):
+            pass  # the user changes nothing in the box
+
+    monkeypatch.setattr(page_mod, "QMessageBox", AsIs)
+    monkeypatch.setattr(FakeBox, "choice", "Clear")
+    page._clear()
+    assert saved(page)["authorization_token"] == ""
+    assert page.browser_dir.exists()
+
+
 def test_cancelled_clear_changes_nothing(page, monkeypatch):
     monkeypatch.setattr(page_mod, "QMessageBox", FakeBox)
     monkeypatch.setattr(FakeBox, "choice", "Cancel")
