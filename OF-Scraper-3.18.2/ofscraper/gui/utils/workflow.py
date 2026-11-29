@@ -4256,10 +4256,21 @@ class GUIWorkflow:
                     try:
                         from ofscraper.gui.utils.host_callbacks import get_host
 
-                        get_host().on_phase("complete")
-                        get_host().on_status("Scraping complete")
+                        # a run that ended in an error said "Complete" (n13)
+                        if self._last_run_failed:
+                            get_host().on_phase("failed")
+                            get_host().on_status(
+                                "Scrape failed — see the error message and the log"
+                            )
+                        else:
+                            get_host().on_phase("complete")
+                            get_host().on_status("Scraping complete")
                     except Exception:
-                        app_signals.status_message.emit("Scraping complete")
+                        app_signals.status_message.emit(
+                            "Scrape failed — see the error message and the log"
+                            if self._last_run_failed
+                            else "Scraping complete"
+                        )
                     app_signals.log_message.emit(
                         "INFO", "Scraping pipeline finished"
                     )

@@ -23,7 +23,7 @@ class ScrapeHostCallbacks(Protocol):
         """Update overall download progress counts."""
 
     def on_phase(self, phase: str) -> None:
-        """Lifecycle phase: ready | running | cancelling | daemon | complete.
+        """Lifecycle phase: ready | running | cancelling | daemon | complete | failed.
 
         ``scraping`` is accepted as an alias for ``running``.
         """

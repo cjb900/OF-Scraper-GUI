@@ -17,6 +17,8 @@ _PHASE_LABELS = {
     "cancelling": "Cancelling",
     "daemon": "Daemon",
     "complete": "Complete",
+    # a single run that ended in an error (the message box says why)
+    "failed": "Failed",
 }
 
 _PHASE_COLORS = {
@@ -26,6 +28,7 @@ _PHASE_COLORS = {
     "cancelling": "peach",
     "daemon": "yellow",
     "complete": "green",
+    "failed": "red",
 }
 
 _HEALTH_LEVEL_COLORS = {
@@ -316,7 +319,7 @@ class StatusStrip(QWidget):
         if self._phase in ("running", "cancelling"):
             if self._scrape_t0 is None:
                 self._start_elapsed()
-        elif self._phase == "complete":
+        elif self._phase in ("complete", "failed"):
             self._stop_elapsed(keep_visible=True)
         elif self._phase in ("ready", "daemon"):
             self._stop_elapsed(keep_visible=False)
