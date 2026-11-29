@@ -2057,6 +2057,29 @@ def _make_gui_scraper_manager():
                     app_signals.status_message.emit(f"Processing {_status_user}…")
                 except Exception:
                     pass
+            def _action_done(action):
+                """What ofscraper's own action loop does after an action
+                that ended without an error (scraper.py): mark the creator
+                processed (the run record counts it as finished; without it
+                the --discord SUMMARY said "1 creator not finished") and run
+                the after action script."""
+                try:
+                    import ofscraper.managers.manager as _mgr_done
+
+                    _mgr_done.Manager.current_model_manager.mark_as_processed(
+                        username, activity=action
+                    )
+                except Exception as _mark_err:
+                    log.debug(f"[GUI] {username} not marked processed: {_mark_err}")
+                try:
+                    from ofscraper.commands.scraper.scraper import ACTION_SCRIPTS
+
+                    script = ACTION_SCRIPTS.get(action)
+                    if script:
+                        script(username, media, posts, action=action)
+                except Exception as _script_err:
+                    log.warning(f"[GUI] after action script for {username}: {_script_err}")
+
             try:
                 for action in actions:
                     if action == "download":
@@ -2080,6 +2103,7 @@ def _make_gui_scraper_manager():
                             # already-downloaded items filtered from the queue).
                             _emit_download_status([], model_id, username, extra_table_rows=table_rows)
                             _record_per_model_download_stats(_workflow_ref, username, nothing_downloaded=True)
+                            _action_done(action)
                             continue
                         # Start periodic DB polling for real-time Downloaded updates
                         _gui_state.start_polling(media, model_id, username)
@@ -2109,6 +2133,7 @@ def _make_gui_scraper_manager():
                                 )
                             except Exception:
                                 pass
+                            _action_done(action)
                         except Exception as e:
                             _action_error = str(e)
                             log.error(f"[GUI] Download error for {username}: {e}")
@@ -2148,6 +2173,7 @@ def _make_gui_scraper_manager():
                                     username=username,
                                 )
                             )
+                            _action_done(action)
                         except Exception as e:
                             _action_error = str(e)
                             raise
@@ -2172,6 +2198,7 @@ def _make_gui_scraper_manager():
                                     username=username,
                                 )
                             )
+                            _action_done(action)
                         except Exception as e:
                             _action_error = str(e)
                             raise
