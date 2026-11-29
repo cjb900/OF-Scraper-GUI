@@ -74,6 +74,8 @@ class FakeWindow(QtWidgets.QMainWindow):
         self.start.clicked.connect(lambda: self.clicked.append("start"))
         self.like = QtWidgets.QPushButton("Like")
         self.like.clicked.connect(lambda: self.clicked.append("like"))
+        self.cookies = QtWidgets.QPushButton("Import Cookies")
+        self.cookies.clicked.connect(lambda: self.clicked.append("cookies"))
         self.name = QtWidgets.QLineEdit()
         self.box = QtWidgets.QCheckBox("Allow duplicates")
         self.combo = QtWidgets.QComboBox()
@@ -84,7 +86,7 @@ class FakeWindow(QtWidgets.QMainWindow):
             self.table.setItem(r, 0, QtWidgets.QTableWidgetItem(user))
             self.table.setItem(r, 1, QtWidgets.QTableWidgetItem(done))
         self.table.setRowHidden(1, True)  # left out by a filter
-        for w in (self.start, self.like, self.name, self.box, self.combo, self.table):
+        for w in (self.start, self.like, self.cookies, self.name, self.box, self.combo, self.table):
             lay.addWidget(w)
         self.status_bar = QtWidgets.QStatusBar()
         self.setStatusBar(self.status_bar)
@@ -206,6 +208,16 @@ def test_click_by_text_runs_the_button(running):
     window, control = running
     assert not _tool(control, "click", control="Start Scraping").get("isError")
     assert window.clicked == ["start"]
+
+
+def test_text_matches_whole_words_only(running):
+    # n9: "OK" was found inside "Import Cookies" and started a cookie import
+    window, control = running
+    assert _tool(control, "click", control="OK").get("isError")
+    assert window.clicked == []
+    assert not _tool(control, "click", control="cookies").get("isError")
+    assert not _tool(control, "click", control="&Start Scraping").get("isError")
+    assert window.clicked == ["cookies", "start"]
 
 
 def test_like_is_refused_unless_allowed(running):

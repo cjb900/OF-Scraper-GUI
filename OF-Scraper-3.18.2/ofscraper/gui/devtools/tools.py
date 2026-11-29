@@ -124,6 +124,11 @@ def _masked(text) -> str:
     return f"set ({len(text)} characters)" if text else "empty"
 
 
+def _plain(text) -> str:
+    """Text to match on: lower case, without Qt's & shortcut markers."""
+    return str(text or "").replace("&&", "\0").replace("&", "").replace("\0", "&").strip().lower()
+
+
 def _kind(w) -> str | None:
     for name, classes in _KINDS.items():
         if isinstance(w, classes):
@@ -226,13 +231,16 @@ class GuiTools:
             if not _alive(w) or not w.isVisible():
                 raise ToolError(f"{control} is no longer on screen; list the controls again")
             return w
-        wanted = control.lower()
+        wanted = _plain(control)
+        # a partial match is whole words: "OK" was found inside "Import
+        # Cookies" and started a cookie import (n9)
+        words = re.compile(r"(?<!\w)" + re.escape(wanted) + r"(?!\w)")
         exact, partial = [], []
         for w, kind in self._controls():
-            text = _short(_label(w), 500).lower()
+            text = _plain(_short(_label(w), 500))
             if text == wanted:
                 exact.append(w)
-            elif wanted in text and kind != "label":
+            elif kind != "label" and words.search(text):
                 partial.append(w)
         matches = exact or partial
         # a button beats the label beside it
