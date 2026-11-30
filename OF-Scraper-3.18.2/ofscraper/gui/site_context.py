@@ -54,6 +54,8 @@ CHANNEL_PREFIX = "@@OFSC_GUI "
 # testing installs: the tab window's test control settings for this site
 # (base64 JSON; see gui/devtools/window.py)
 ENV_DEVTOOLS = "OFSC_GUI_DEVTOOLS"
+# the tab window's process id: a site whose channel ends checks it is gone
+ENV_HOST_PID = "OFSC_GUI_HOST_PID"
 
 # GUI settings copied into a new site's gui_settings.json from the OnlyFans one
 SHARED_GUI_SETTINGS = ("theme", "gui_font_size", "help_font_size", "privacy_mode")
@@ -539,7 +541,7 @@ def standalone_environment(env=None) -> dict:
     """``env`` (default: this process's) without the tab-child variables, for a
     program that must start its own GUI window, not an embedded tab."""
     env = dict(os.environ if env is None else env)
-    for name in (ENV_CHILD, ENV_EMBED, ENV_DEVTOOLS):
+    for name in (ENV_CHILD, ENV_EMBED, ENV_DEVTOOLS, ENV_HOST_PID):
         env.pop(name, None)
     return env
 
@@ -548,6 +550,7 @@ def child_environment(embed: bool) -> dict:
     env = dict(os.environ)
     env[ENV_CHILD] = "1"
     env[ENV_EMBED] = "1" if embed else "0"
+    env[ENV_HOST_PID] = str(os.getpid())
     # the child's channel lines must reach the tab window unbuffered and whole
     env["PYTHONUNBUFFERED"] = "1"
     env.setdefault("PYTHONIOENCODING", "utf-8")
@@ -671,6 +674,66 @@ def decode_payload(data: str):
         return json.loads(base64.b64decode(data).decode("utf-8"))
     except Exception:
         return None
+
+
+def process_alive(pid) -> bool | None:
+    """Whether process ``pid`` is running; None when it can't be told."""
+    try:
+        pid = int(pid)
+    except (TypeError, ValueError):
+        return None
+    if pid <= 0:
+        return None
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            kernel32 = ctypes.windll.kernel32
+            kernel32.OpenProcess.restype = wintypes.HANDLE
+            handle = kernel32.OpenProcess(0x1000, False, pid)  # QUERY_LIMITED_INFORMATION
+            if not handle:
+                return False
+            try:
+                code = wintypes.DWORD()
+                if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+                    return None
+                return code.value == 259  # STILL_ACTIVE
+            finally:
+                kernel32.CloseHandle(handle)
+        except Exception:
+            return None
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except Exception:
+        return None
+
+
+def host_alive() -> bool | None:
+    """Whether the tab window that started this site still runs."""
+    return process_alive(os.environ.get(ENV_HOST_PID))
+
+
+def _channel_end_details() -> str:
+    """What was running when the channel ended (to find what ended it)."""
+    parts = []
+    try:
+        parts.append("threads=" + ",".join(sorted(t.name for t in threading.enumerate())))
+    except Exception:
+        pass
+    try:
+        from ofscraper.plugins.manager import plugin_manager
+
+        names = [getattr(p, "name", type(p).__name__) for p in (plugin_manager.plugins or [])]
+        parts.append("plugins=" + (",".join(map(str, names)) or "none"))
+    except Exception:
+        pass
+    return " ".join(parts)
 
 
 def child_message(kind: str, payload=None) -> bytes:
@@ -862,7 +925,29 @@ def install_child_channel(app, window) -> None:
             log.warning(f"[GUI] reading the tab window's channel failed: {e}")
         else:
             log.info("[GUI] the tab window's channel closed")
-        # stdin closed: the tab window is gone
+        # The channel normally ends because the tab window is gone. On Windows
+        # the OnlyFans tab saw it end seconds after starting while the window
+        # ran on (something in this process ended it), and closed itself.
+        # Stay open while the window runs; go when it's gone.
+        if host_alive():
+            try:
+                from ofscraper.gui.utils import crash_diagnostics as _cd
+
+                _cd.breadcrumb("channel_lost", _channel_end_details())
+            except Exception:
+                pass
+            log.warning(
+                "[GUI] the channel to the tab window ended while the window is still "
+                "running; this tab stays open and closes when the window does "
+                f"({_channel_end_details()})"
+            )
+            import time as _time
+
+            while True:
+                _time.sleep(2.0)
+                if host_alive() is False:
+                    log.info("[GUI] the tab window has gone; closing this tab")
+                    break
         bridge.quit_requested.emit()
 
     threading.Thread(target=_read_stdin, name="site-host-stdin", daemon=True).start()
