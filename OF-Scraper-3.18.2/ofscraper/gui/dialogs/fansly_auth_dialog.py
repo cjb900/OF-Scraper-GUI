@@ -294,6 +294,27 @@ class FanslyAuthPage(QWidget):
         self.path_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         layout.addWidget(self.path_label)
         layout.addStretch()
+        self._auth_path = ""
+        app_signals.privacy_mode_changed.connect(self._apply_privacy)
+        self._apply_privacy()
+
+    def _apply_privacy(self, *_):
+        """Privacy mode: the user agent shows as dots (as on the OnlyFans tab)
+        and the auth file's path, with the user name in it, is hidden."""
+        try:
+            from ofscraper.gui.utils.privacy_mode import PRIVACY_PLACEHOLDER, is_privacy_mode
+
+            on = is_privacy_mode()
+        except Exception:
+            on, PRIVACY_PLACEHOLDER = False, ""
+        try:
+            self.ua_input.setEchoMode(
+                QLineEdit.EchoMode.Password if on else QLineEdit.EchoMode.Normal
+            )
+            if self._auth_path:
+                self.path_label.setText(f"Saved in {PRIVACY_PLACEHOLDER if on else self._auth_path}")
+        except RuntimeError:
+            pass  # closed
 
     # --- file ---------------------------------------------------------------------
 
@@ -312,7 +333,8 @@ class FanslyAuthPage(QWidget):
         self.token_input.setText(auth.get("authorization_token") or "")
         self.ua_input.setText(auth.get("user_agent") or "")
         self.check_key_input.setText(auth.get("check_key") or "")
-        self.path_label.setText(f"Saved in {fansly_auth.auth_path()}")
+        self._auth_path = str(fansly_auth.auth_path())
+        self._apply_privacy()
         issues = fansly_auth.problems(auth)
         self._set_status("; ".join(issues).capitalize() + "." if issues else "Credentials saved.",
                          error=bool(issues))

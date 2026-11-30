@@ -145,6 +145,8 @@ class ModelSelectorPage(QWidget):
         )
         subtitle.setProperty("subheading", True)
         layout.addWidget(subtitle)
+        for label in (header, subtitle):
+            label.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
 
         # Main content: splitter with list on left, filters on right
         splitter = QSplitter(Qt.Orientation.Horizontal)
@@ -354,7 +356,9 @@ class ModelSelectorPage(QWidget):
 
         splitter.setStretchFactor(0, 3)
         splitter.setStretchFactor(1, 1)
-        layout.addWidget(splitter)
+        # the list takes the page's spare height (before, the title and the
+        # line under it shared it, leaving a large gap above the list)
+        layout.addWidget(splitter, 1)
 
         # Bottom navigation
         nav_layout = QHBoxLayout()

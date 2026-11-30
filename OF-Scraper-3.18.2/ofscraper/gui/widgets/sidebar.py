@@ -71,6 +71,10 @@ class FilterState:
         self.full_string_match = False
         self.mediatype = None  # None = all, or set of selected types
         self.responsetype = None  # None = all, or set of selected types
+        # the response types unticked in the sidebar (lower case); a row is
+        # hidden only when its type was unticked, so a type the sidebar
+        # doesn't list (Messages before v531, aliases, Fansly's) never hides
+        self.responsetype_excluded = set()
         self.downloaded = None  # None = all, or set of bools
         self.unlocked = None  # None = all, or set of bools
         self.mindate = None
@@ -94,6 +98,8 @@ class FilterState:
         elif name == "mediatype":
             return self._set_validate(self.mediatype, value)
         elif name == "responsetype":
+            if self.responsetype_excluded:
+                return str(value).strip().lower() not in self.responsetype_excluded
             return self._set_validate(self.responsetype, value)
         elif name == "downloaded":
             return self._bool_validate(self.downloaded, value)
@@ -398,13 +404,14 @@ class FilterSidebar(QWidget):
         resp_grid.setHorizontalSpacing(16)
         resp_grid.setVerticalSpacing(6)
         self.resp_checks = {}
-        for i, rt in enumerate(
-            ["pinned", "archived", "timeline", "stories", "highlights", "streams"]
-        ):
-            cb = QCheckBox(rt.capitalize())
-            cb.setChecked(True)
-            resp_grid.addWidget(cb, i // 3, i % 3)
-            self.resp_checks[rt] = cb
+        # unticked on the Areas page before the table had those types
+        self._resp_pending_unticked = set()
+        self._resp_grid = resp_grid
+        # filled from the table's rows (set_response_types): the types are
+        # what the rows say, Response Type renames and Fansly's included
+        self._resp_empty = QLabel("Shown when the table has rows")
+        self._resp_empty.setProperty("muted", True)
+        resp_grid.addWidget(self._resp_empty, 0, 0, 1, 3)
         resp_outer.addLayout(resp_grid)
         layout.addWidget(resp_group)
 
@@ -785,10 +792,10 @@ class FilterSidebar(QWidget):
         s.mediatype = selected_media if len(selected_media) < 3 else None
 
         # Response type
-        selected_resp = {
-            rt for rt, cb in self.resp_checks.items() if cb.isChecked()
+        s.responsetype = None
+        s.responsetype_excluded = {
+            rt for rt, cb in self.resp_checks.items() if not cb.isChecked()
         }
-        s.responsetype = selected_resp if len(selected_resp) < 6 else None
 
         # Downloaded / Unlocked (mixed bool + string values)
         dl_selected = set()
@@ -866,6 +873,32 @@ class FilterSidebar(QWidget):
 
         return s
 
+
+    def set_response_types(self, types) -> None:
+        """One tick box per response type in the table (Timeline, Messages,
+        Profile, Walls, ...). A type unticked before stays unticked."""
+        names = []
+        seen = set()
+        for t in types or []:
+            label = str(t or "").strip()
+            if label and label.lower() not in seen:
+                seen.add(label.lower())
+                names.append(label)
+        keys = [n.lower() for n in names]
+        if keys == list(self.resp_checks):
+            return
+        unticked = {k for k, cb in self.resp_checks.items() if not cb.isChecked()}
+        unticked |= getattr(self, "_resp_pending_unticked", set())
+        for cb in self.resp_checks.values():
+            self._resp_grid.removeWidget(cb)
+            cb.deleteLater()
+        self.resp_checks = {}
+        self._resp_empty.setVisible(not names)
+        for i, label in enumerate(names):
+            cb = QCheckBox(label)
+            cb.setChecked(label.lower() not in unticked)
+            self._resp_grid.addWidget(cb, 1 + i // 3, i % 3)
+            self.resp_checks[label.lower()] = cb
     def reset_all(self):
         """Reset all filter widgets to defaults."""
         self.text_input.clear()
@@ -874,6 +907,7 @@ class FilterSidebar(QWidget):
             cb.setChecked(True)
         for cb in self.resp_checks.values():
             cb.setChecked(True)
+        self._resp_pending_unticked = set()
         self.dl_true.setChecked(True)
         self.dl_false.setChecked(True)
         self.dl_no.setChecked(True)

@@ -64,6 +64,18 @@ def _cart_color(key):
     return c(name) if name else c("text")
 
 
+
+_PRIVACY_TEXT = "[Hidden for Privacy]"
+
+
+def _privacy_on() -> bool:
+    try:
+        from ofscraper.gui.utils.privacy_mode import is_privacy_mode
+
+        return is_privacy_mode()
+    except Exception:
+        return False
+
 class MediaDataTable(QTableWidget):
     """QTableWidget for displaying media data — replaces the Textual DataTable.
 
@@ -73,6 +85,8 @@ class MediaDataTable(QTableWidget):
 
     cell_filter_requested = pyqtSignal(str, str)  # column_name, cell_value
     cart_count_changed = pyqtSignal(int)  # number of [added] items
+    # the response types in the rows, in first-seen order (filter sidebar)
+    response_types_changed = pyqtSignal(list)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -185,6 +199,7 @@ class MediaDataTable(QTableWidget):
     def load_data(self, table_data):
         """Load raw table data (list of dicts) into the table, replacing existing data."""
         self._raw_data = table_data
+        self._emit_response_types()
         self._raw_data_by_media_id = {}
         for row in table_data:
             mid = str(row.get("media_id", ""))
@@ -213,6 +228,19 @@ class MediaDataTable(QTableWidget):
         self.setRowCount(0)
         self.clearSelection()
         self._update_cart_count()
+        self._emit_response_types()
+
+    def _emit_response_types(self):
+        types = []
+        seen = set()
+        for r in self._raw_data or []:
+            t = str(r.get("responsetype", "") or "").strip()
+            if t and t.lower() not in seen:
+                seen.add(t.lower())
+                types.append(t)
+        if types != getattr(self, "_response_types", None):
+            self._response_types = types
+            self.response_types_changed.emit(list(types))
 
     def append_data(self, new_rows):
         """Append new rows to existing data (incremental — inserts at end, no full rebuild).
@@ -238,6 +266,7 @@ class MediaDataTable(QTableWidget):
         for i, row in enumerate(deduped):
             row["index"] = start_index + i
         self._raw_data.extend(deduped)
+        self._emit_response_types()
         # Maintain O(1) raw-data index used by _on_batch_cell_update
         for row in deduped:
             mid = str(row.get("media_id", ""))
@@ -384,6 +413,10 @@ class MediaDataTable(QTableWidget):
                 item.setForeground(QColor(c("blue")))
                 item.setToolTip(f"Open this post on {site_context.site_label()}")
 
+            # Privacy mode: post text often names the creator
+            if col_lower == "text" and display.strip() and _privacy_on():
+                display = _PRIVACY_TEXT
+                item.setText(display)
             # Truncate long text
             if col_lower == "text" and len(display) > 80:
                 item.setToolTip(display)
@@ -941,11 +974,26 @@ class MediaDataTable(QTableWidget):
                     break
         return True
 
+    def _cart_text(self, row: int) -> str:
+        item = self.item(row, COLUMNS.index("Download_Cart"))
+        return item.text() if item else ""
+
+    def _row_downloaded(self, row: int) -> bool:
+        if row < len(self._display_data):
+            value = self._display_data[row].get("downloaded")
+            return value is True or str(value).strip().lower() == "true"
+        return False
+
     def add_selected_to_cart(self) -> int:
-        """Add all selected unlocked rows to the cart. Returns count changed."""
+        """Add the selected rows that aren't downloaded yet to the cart.
+        Returns count changed. A downloaded row is left out (Select All /
+        Ctrl+A then Add Selected took them too); clicking its cart cell
+        still adds it, to download it again on purpose."""
         rows = self._selected_row_indexes()
         changed = 0
         for r in rows:
+            if self._cart_text(r) == "[downloaded]" or self._row_downloaded(r):
+                continue
             if self._set_cart_value(r, "[added]"):
                 changed += 1
         if changed:
@@ -957,7 +1005,10 @@ class MediaDataTable(QTableWidget):
         rows = self._selected_row_indexes()
         changed = 0
         for r in rows:
-            if self._set_cart_value(r, "[]"):
+            if self._cart_text(r) != "[added]":
+                continue
+            # back to what it was: a downloaded row says so again
+            if self._set_cart_value(r, "[downloaded]" if self._row_downloaded(r) else "[]"):
                 changed += 1
         if changed:
             self._update_cart_count()
@@ -1268,9 +1319,10 @@ class MediaDataTable(QTableWidget):
         self._update_cart_count()
         return result
 
-    def select_all_cart(self):
-        """Add all visible unlocked items to cart."""
+    def select_all_cart(self) -> int:
+        """Add all visible unlocked items to cart. Returns how many were added."""
         cart_col = COLUMNS.index("Download_Cart")
+        added = 0
         for row_idx in range(self.rowCount()):
             item = self.item(row_idx, cart_col)
             if item and item.text() == "[]":
@@ -1278,7 +1330,9 @@ class MediaDataTable(QTableWidget):
                 item.setForeground(QColor(_cart_color("[added]")))
                 if row_idx < len(self._display_data):
                     self._display_data[row_idx]["download_cart"] = "[added]"
+                added += 1
         self._update_cart_count()
+        return added
 
     def deselect_all_cart(self):
         """Remove all items from cart."""
@@ -1347,6 +1401,8 @@ class MediaDataTable(QTableWidget):
                 pass
             return display
         value = row_data.get(col_lower, row_data.get(col_name, ""))
+        if col_lower == "text" and str(value or "").strip() and _privacy_on():
+            return _PRIVACY_TEXT
         if isinstance(value, list):
             return str(len(value))
         if isinstance(value, bool):

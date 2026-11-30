@@ -370,6 +370,7 @@ class TablePage(QWidget):
         table_host_layout.setSpacing(0)
 
         self.data_table = MediaDataTable()
+        self.data_table.response_types_changed.connect(self.sidebar.set_response_types)
         table_host_layout.addWidget(self.data_table, 0, 0)
 
         self._empty_guide = QLabel()
@@ -998,7 +999,11 @@ class TablePage(QWidget):
         self._update_row_count()
 
     def _on_select_all_cart(self):
-        self.data_table.select_all_cart()
+        n = self.data_table.select_all_cart()
+        # the status line said what the last Add Selected did until now
+        app_signals.status_message.emit(
+            f"Added {n} row(s) to cart" if n else "Nothing to add: every shown row is in the cart, downloaded or locked"
+        )
 
     def _on_deselect_all_cart(self):
         self.data_table.deselect_all_cart()

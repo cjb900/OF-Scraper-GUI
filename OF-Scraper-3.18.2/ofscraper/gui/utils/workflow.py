@@ -1190,7 +1190,8 @@ def _build_media_rows(media, username):
             if _post_date_raw:
                 try:
                     import arrow as _arrow_date
-                    post_date = _arrow_date.get(_post_date_raw).format("YYYY-MM-DD HH:mm:ss")
+                    # local time, as ofscraper and the check table show it
+                    post_date = _arrow_date.get(_post_date_raw).to("local").format("YYYY-MM-DD HH:mm:ss")
                 except Exception:
                     post_date = str(_post_date_raw)
             else:
@@ -1320,7 +1321,7 @@ def _build_db_rows(db_records, username, post_info=None):
             posted_at = rec.get("posted_at") or rec.get("created_at")
             if posted_at:
                 try:
-                    post_date = arrow.get(posted_at).format("YYYY-MM-DD HH:mm:ss")
+                    post_date = arrow.get(posted_at).to("local").format("YYYY-MM-DD HH:mm:ss")
                 except Exception:
                     post_date = str(posted_at)
             else:
@@ -2135,13 +2136,29 @@ def _make_gui_scraper_manager():
                                 pass
                             _action_done(action)
                         except Exception as e:
-                            _action_error = str(e)
-                            log.error(f"[GUI] Download error for {username}: {e}")
-                            app_signals.log_message.emit(
-                                "ERROR",
-                                f"Download failed for {username}: {e}",
-                            )
-                            out.append([])
+                            if isinstance(e, RuntimeError) and "GeneratorExit" in str(e):
+                                # "coroutine ignored GeneratorExit": raised while the
+                                # download pipeline's coroutines were being closed,
+                                # after the files had their own results (the run's
+                                # totals: 0 failed). It was reported as a download
+                                # error, also to Discord. Logged with its traceback
+                                # so the cause can be found; the run counts as done.
+                                # info: a warning goes to Discord at LOW
+                                log.info(
+                                    f"[GUI] {username}: the download pipeline closed untidily "
+                                    f"({e}); every file has its own result above"
+                                )
+                                log.debug(traceback.format_exc())
+                                out.append([])
+                                _action_done(action)
+                            else:
+                                _action_error = str(e)
+                                log.error(f"[GUI] Download error for {username}: {e}")
+                                app_signals.log_message.emit(
+                                    "ERROR",
+                                    f"Download failed for {username}: {e}",
+                                )
+                                out.append([])
                         finally:
                             # Snapshot BEFORE next model resets common_globals.
                             _record_per_model_download_stats(_workflow_ref, username)
@@ -2925,6 +2942,11 @@ class GUIWorkflow:
             args.check_area = list(self._selected_areas)
         args.force_all = True
         args.after = 0
+        # a check is one run of a table: nothing left from the previous
+        # scrape's daemon or date filter
+        args.before = None
+        args.daemon = None
+        args.dry_run = False
         # "Fetch fresh data": skip the 3-day check cache, like --force
         args.force = bool((self._check_options or {}).get("fresh"))
         args.action = ["download"]
@@ -3179,10 +3201,13 @@ class GUIWorkflow:
         try:
             from ofscraper.plugins.manager import plugin_manager as _pm
             if not _pm._scrape_complete_event.is_set():
-                app_signals.status_message.emit("Waiting for post-scrape plugins…")
-                app_signals.log_message.emit(
-                    "INFO", "Daemon: waiting for post-scrape plugins to finish…"
-                )
+                if getattr(_pm, "plugins", None):
+                    # only when there are plugins: with none it read as if
+                    # something were still running
+                    app_signals.status_message.emit("Waiting for post-scrape plugins…")
+                    app_signals.log_message.emit(
+                        "INFO", "Daemon: waiting for post-scrape plugins to finish…"
+                    )
                 deadline = time.time() + 300.0
                 while not _pm._scrape_complete_event.is_set():
                     if self._daemon_stop.is_set():
@@ -4123,6 +4148,14 @@ class GUIWorkflow:
                     app_signals.log_message.emit(
                         "INFO", "Scraper pipeline completed successfully"
                     )
+                    try:
+                        from ofscraper.gui.utils import health_check
+
+                        if health_check._login_problem:
+                            health_check.clear_login_problem()
+                            app_signals.health_refresh_requested.emit()
+                    except Exception:
+                        pass
                 except Exception as e:
                     # Mute Discord first so the error/traceback doesn't get posted there.
                     self._mute_discord_handler()
@@ -4135,6 +4168,15 @@ class GUIWorkflow:
                     # History said "ok" and only the log said why. A daemon
                     # goes on to its next run; a single run says it in a box
                     self._last_run_failed = True
+                    try:
+                        from ofscraper.gui.utils import health_check
+
+                        if health_check.is_login_problem(e) or "Login" in type(e).__name__:
+                            # the Auth chip says so too, not only the error box
+                            health_check.note_login_problem(str(e))
+                            app_signals.health_refresh_requested.emit()
+                    except Exception:
+                        pass
                     if not self._daemon_enabled:
                         app_signals.error_occurred.emit("Scraper Error", str(e))
                     app_signals.log_message.emit(

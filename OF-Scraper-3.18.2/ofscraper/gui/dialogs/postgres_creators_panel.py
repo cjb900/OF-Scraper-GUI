@@ -266,7 +266,10 @@ class PostgresCreatorsPanel(QWidget):
                 self._status(f"Couldn't read the creators: {pg.masked(error, url)}", warn=True)
                 return
             self._creators = result or []
-            said = f"{self.site_combo.currentText()} creators in PostgreSQL at {pg.describe(url)}."
+            from ofscraper.gui.utils.privacy_mode import display_or_mask
+
+            where = display_or_mask(pg.describe(url))  # hidden in Privacy mode
+            said = f"{self.site_combo.currentText()} creators in PostgreSQL at {where}."
             self._status(f"{note} {said}" if note else said)
             self._fill_table()
 

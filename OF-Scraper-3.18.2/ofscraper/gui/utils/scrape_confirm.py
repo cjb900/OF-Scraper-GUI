@@ -210,10 +210,21 @@ def build_summary_from_workflow(workflow) -> ScrapeJobSummary:
     date = getattr(workflow, "_date_range", None) or {}
     check_modes = getattr(workflow, "_CHECK_MODES", set()) or set()
     date_enabled = bool(isinstance(date, dict) and date.get("enabled"))
+    is_check = bool(set(actions) & set(check_modes))
+    if is_check:
+        # a check runs once, reads everything and deletes nothing: the last
+        # scrape's daemon, date filter and delete options don't apply (they
+        # were listed, in red for the deletes, though nothing ran them)
+        advanced = {k: v for k, v in advanced.items()
+                    if k not in ("delete_model_db", "delete_downloads", "rescrape_all")}
+        date_enabled = False
+    from ofscraper.gui import site_context
+
+    areas = [site_context.area_label(a) for a in (getattr(workflow, "_selected_areas", None) or [])]
     return ScrapeJobSummary(
         actions=actions,
         model_names=names,
-        areas=list(getattr(workflow, "_selected_areas", None) or []),
+        areas=areas,
         mediatypes=list(getattr(workflow, "_selected_mediatypes", None) or []),
         manual_url_count=len(getattr(workflow, "_manual_urls", None) or []),
         scrape_paid=bool(getattr(workflow, "_scrape_paid", False)),
@@ -222,11 +233,11 @@ def build_summary_from_workflow(workflow) -> ScrapeJobSummary:
         rescrape_all=bool(advanced.get("rescrape_all")),
         delete_db=bool(advanced.get("delete_model_db")),
         delete_downloads=bool(advanced.get("delete_downloads")),
-        daemon_enabled=bool(getattr(workflow, "_daemon_enabled", False)),
+        daemon_enabled=bool(getattr(workflow, "_daemon_enabled", False)) and not is_check,
         daemon_interval_min=float(getattr(workflow, "_daemon_interval", 0) or 0),
         date_from=(date.get("from_date") if date_enabled else None),
         date_to=(date.get("to_date") if date_enabled else None),
-        check_mode=bool(set(actions) & set(check_modes)),
+        check_mode=is_check,
     )
 
 
@@ -241,7 +252,9 @@ def build_summary_from_table_start(table_page, area_page) -> ScrapeJobSummary:
         summary = ScrapeJobSummary()
 
     try:
-        summary.areas = list(area_page.get_selected_areas() or [])
+        from ofscraper.gui import site_context
+
+        summary.areas = [site_context.area_label(x) for x in (area_page.get_selected_areas() or [])]
     except Exception:
         pass
 

@@ -5658,12 +5658,21 @@ class AuthPage(QWidget):
             msg_parts = [f"Imported: {', '.join(imported)}"]
             if browser_name in {"zenbrowser", "firefox"}:
                 src = cookies.get("_firefox_profile") or ""
+                try:
+                    # the profile folder has the user name in it
+                    from ofscraper.gui.utils.privacy_mode import display_or_mask
+
+                    src = display_or_mask(src)
+                except Exception:
+                    pass
+                on_linux = platform.system() == "Linux"
                 method = cookies.get("_firefox_install") or (
                     "flatpak" if cookies.get("_firefox_flatpak") else "apt"
                 )
+                # apt / Flatpak / Snap / .deb only exist on Linux
+                kind = f" ({_linux_method_label(method)})" if on_linux else ""
                 msg_parts.append(
-                    f"Profile source: {_linux_display_name(browser_name)} "
-                    f"({_linux_method_label(method)})"
+                    f"Profile source: {_linux_display_name(browser_name)}{kind}"
                     + (f"\n{src}" if src else "")
                     + (
                         "\nDetected from the running browser process."
@@ -5678,9 +5687,13 @@ class AuthPage(QWidget):
                     "Firefox-based browsers keep active login sessions in RAM. "
                     "If you just logged in or your credentials test fails, you MUST close "
                     "Firefox/Zen fully and click Import Cookies again so it can read the "
-                    "flushed session from disk.\n"
-                    "Tip: leave the browser open when importing so Linux can detect "
-                    "whether it is apt, Flatpak, Snap, or a .deb install."
+                    "flushed session from disk."
+                    + (
+                        "\nTip: leave the browser open when importing so Linux can detect "
+                        "whether it is apt, Flatpak, Snap, or a .deb install."
+                        if on_linux
+                        else ""
+                    )
                 )
             elif install_method and platform.system() == "Linux":
                 how = (

@@ -1,3 +1,4 @@
+import re
 from PyQt6.QtCore import pyqtSlot
 from PyQt6.QtGui import QColor, QTextCharFormat, QFont
 from PyQt6.QtWidgets import QPlainTextEdit, QVBoxLayout, QWidget
@@ -21,6 +22,26 @@ def _level_color(level: str) -> str:
         "CRITICAL": c("red"),
     }.get(key, c("text"))
 
+
+
+# Verbose Log (main_window._apply_verbose_log sets it): without it the panel
+# leaves out DEBUG / TRACE lines, which some code sends straight to the panel
+# (tracebacks of an expected error, session pacing) rather than through the
+# log handler's level
+_verbose = False
+_EMPTY_LINE = re.compile(r"^\s*(\d\d:\d\d:\d\d\s*)?\[[A-Z_]+\]\s*$")
+
+
+def set_verbose(on: bool) -> None:
+    global _verbose
+    _verbose = bool(on)
+
+
+def _show_line(level, message) -> bool:
+    if not _verbose and str(level).upper() in ("DEBUG", "TRACE"):
+        return False
+    # "12:00:01 [WARNING]" with nothing after it (a blank line ofscraper logs)
+    return not _EMPTY_LINE.match(str(message or ""))
 
 class ConsoleLogWidget(QWidget):
     """Log viewer widget that displays application logs with color-coded levels."""
@@ -59,6 +80,8 @@ class ConsoleLogWidget(QWidget):
 
     @pyqtSlot(str, str)
     def _append_log(self, level, message):
+        if not _show_line(level, message):
+            return
         try:
             from ofscraper.gui.utils.privacy_mode import redact_log_message
 

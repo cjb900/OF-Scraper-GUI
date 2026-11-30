@@ -213,7 +213,9 @@ def breadcrumb(stage: str, detail: str = "") -> None:
         msg = f"[GUI crash diag][{stage}]"
         if detail:
             msg = f"{msg} {detail}"
-        log.info(msg)
+        # debug: at info it printed on the console at every normal start,
+        # which reads like a crash. The breadcrumb file has every line anyway
+        log.debug(msg)
     except Exception:
         pass
 

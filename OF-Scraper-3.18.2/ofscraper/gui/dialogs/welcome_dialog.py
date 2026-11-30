@@ -93,7 +93,13 @@ class WelcomeDialog(QDialog):
 
         plugins = plugins_dir()
         if plugins is not None:
-            path_lbl = QLabel(f"Plugins folder: {plugins}")
+            try:
+                from ofscraper.gui.utils.privacy_mode import display_or_mask
+
+                shown = display_or_mask(str(plugins))  # the user name is in it
+            except Exception:
+                shown = str(plugins)
+            path_lbl = QLabel(f"Plugins folder: {shown}")
             path_lbl.setWordWrap(True)
             path_lbl.setProperty("muted", True)
             path_lbl.setStyleSheet(f"color: {c('muted')}; font-size: {scale_px(11)}px;")

@@ -24,6 +24,8 @@ Currently stored keys:
 """
 
 import json
+import os
+import time
 import logging
 from pathlib import Path
 
@@ -61,11 +63,28 @@ def save_gui_settings(settings: dict, *, quiet: bool = False) -> bool:
     p = _settings_path()
     try:
         p.parent.mkdir(parents=True, exist_ok=True)
-        with open(p, "w", encoding="utf-8") as f:
+        # whole or not at all: the tab window and the sites write this file
+        # too, and a read in the middle of a plain rewrite saw an empty file
+        # (load returned {}, and the next save kept only its own key)
+        tmp = p.with_name(f".{p.name}.{os.getpid()}.tmp")
+        with open(tmp, "w", encoding="utf-8") as f:
             json.dump(settings, f, indent=4)
+        for attempt in range(5):
+            try:
+                os.replace(tmp, p)
+                break
+            except PermissionError:
+                # Windows: the file is open in another process for a moment
+                if attempt == 4:
+                    raise
+                time.sleep(0.05)
         if not quiet:
             log.debug(f"[GUI] Saved {_SETTINGS_FILE} -> {p}")
         return True
     except Exception as e:
         log.warning(f"[GUI] Could not save {_SETTINGS_FILE}: {e}")
+        try:
+            p.with_name(f".{p.name}.{os.getpid()}.tmp").unlink(missing_ok=True)
+        except Exception:
+            pass
         return False

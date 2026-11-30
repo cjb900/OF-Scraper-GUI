@@ -56,6 +56,13 @@ ABOUT = (
 SITES = (("Every site", None), ("OnlyFans", "onlyfans"), ("Fansly", "fansly"))
 
 
+
+def _where(url) -> str:
+    """The server's address for the status line; hidden in Privacy mode."""
+    from ofscraper.gui.utils.privacy_mode import display_or_mask
+
+    return display_or_mask(pg.describe(url))
+
 class PostgresPanel(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -68,6 +75,12 @@ class PostgresPanel(QWidget):
         self._loaded = False
         self._setup_ui()
         self._paths = MaskedPathFields(self.import_folder, self.export_folder)
+        # Privacy mode hides the server's address and login too (the
+        # password field is always dots)
+        self._conn = MaskedPathFields(self.host_input, self.database_input, self.user_input)
+        app_signals.privacy_mode_changed.connect(
+            lambda *_: self.refresh_status() if self._loaded else None
+        )
         self._update_buttons()
         app_signals.scrape_started.connect(lambda: self._set_scraping(True))
         app_signals.scraping_finished.connect(lambda: self._set_scraping(False))
@@ -270,20 +283,20 @@ class PostgresPanel(QWidget):
         parts = pg.parse_url(pg.saved_url() or pg.active_url())
         if not parts:
             return
-        self.host_input.setText(parts["host"])
+        self._conn.set_value(self.host_input, parts["host"])
         self.port_input.setValue(int(parts["port"]))
-        self.database_input.setText(parts["database"])
-        self.user_input.setText(parts["user"])
+        self._conn.set_value(self.database_input, parts["database"])
+        self._conn.set_value(self.user_input, parts["user"])
         self.password_input.setText(parts["password"])
 
     def refresh_status(self):
         active, saved = pg.active_url(), pg.saved_url()
         if active:
-            now = f"This window uses <b>PostgreSQL</b> at {pg.describe(active)}."
+            now = f"This window uses <b>PostgreSQL</b> at {_where(active)}."
         else:
             now = "This window uses <b>user_data.db files</b> (SQLite), the default."
         if saved and saved != active:
-            now += f"<br>Saved: PostgreSQL at {pg.describe(saved)}. <b>Restart the GUI</b> to use it."
+            now += f"<br>Saved: PostgreSQL at {_where(saved)}. <b>Restart the GUI</b> to use it."
         elif active and not saved:
             now += (
                 "<br>The address isn't from this window's settings (for example "
@@ -353,10 +366,10 @@ class PostgresPanel(QWidget):
     def _entered_url(self):
         try:
             return pg.build_url(
-                self.host_input.text(),
+                self._conn.value(self.host_input),
                 self.port_input.value(),
-                self.database_input.text(),
-                self.user_input.text(),
+                self._conn.value(self.database_input),
+                self._conn.value(self.user_input),
                 self.password_input.text(),
             )
         except ValueError as e:

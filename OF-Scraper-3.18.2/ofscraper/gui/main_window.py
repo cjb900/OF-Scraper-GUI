@@ -847,6 +847,13 @@ class MainWindow(QMainWindow):
           - Closes and removes the gui_verbose file handler.
         """
         import logging as _logging
+
+        try:
+            from ofscraper.gui.widgets import console_log as _console_log
+
+            _console_log.set_verbose(enable)
+        except Exception:
+            pass
         logger = _logging.getLogger("shared")
 
         _GUI_VERBOSE_TAG = "_gui_verbose_handler"

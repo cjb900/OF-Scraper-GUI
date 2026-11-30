@@ -891,6 +891,34 @@ class ConfigPage(QWidget):
             def displayText(self, value, locale):
                 return key_mode_label(value)
 
+            def paint(self, painter, option, index):
+                # The list's current row (manual, usually) came out as dark
+                # text on the dark list: with a delegate, the style sheet
+                # gives the row its selection text colour but doesn't paint
+                # the selection background. Paint that row ourselves.
+                from PyQt6.QtGui import QColor
+                from PyQt6.QtWidgets import QStyle, QStyleOptionViewItem
+
+                from ofscraper.gui.styles import c, themed
+
+                opt = QStyleOptionViewItem(option)
+                self.initStyleOption(opt, index)
+                if not opt.state & QStyle.StateFlag.State_Selected:
+                    super().paint(painter, option, index)
+                    return
+                painter.save()
+                try:
+                    painter.fillRect(opt.rect, QColor(c("blue")))
+                    painter.setPen(QColor(themed("#1e1e2e", "#eff1f5")))
+                    painter.setFont(opt.font)
+                    painter.drawText(
+                        opt.rect.adjusted(4, 0, -4, 0),
+                        int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft),
+                        self.displayText(index.data(), opt.locale),
+                    )
+                finally:
+                    painter.restore()
+
         delegate = _Labels(combo)
         combo.setItemDelegate(delegate)
         combo._key_mode_labels = delegate  # keep it alive

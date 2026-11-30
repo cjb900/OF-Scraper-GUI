@@ -81,6 +81,18 @@ POST_CHECK_AREAS = [
 _CHECK_MODES = {"post_check", "msg_check", "paid_check", "story_check"}
 
 
+
+def _response_type_choices() -> list[str]:
+    """The response types a table on this tab can show, for the Areas page."""
+    from ofscraper.gui import site_context
+
+    if site_context.is_fansly():
+        return ["Profile", "Timeline", "Messages", "Purchased", "Walls"]
+    return [
+        "Profile", "Timeline", "Pinned", "Archived", "Highlights",
+        "Stories", "Messages", "Purchased", "Streams", "Labels",
+    ]
+
 class AreaSelectorPage(QWidget):
     """Content area + filter configuration page.
     Shows area checkboxes and filter options in a single scrollable layout.
@@ -602,6 +614,9 @@ class AreaSelectorPage(QWidget):
 
         # Filter widgets embedded inline (no separate scroll)
         self.filter_sidebar = FilterSidebar(embedded=True)
+        # no rows here: offer the site's own areas (the table's sidebar
+        # then lists the types its rows have)
+        self.filter_sidebar.set_response_types(_response_type_choices())
         layout.addWidget(self.filter_sidebar)
 
         layout.addSpacing(16)
@@ -1816,10 +1831,12 @@ class AreaSelectorPage(QWidget):
             if mt in tgt.media_checks:
                 tgt.media_checks[mt].setChecked(cb.isChecked())
 
-        # Response type
-        for rt, cb in src.resp_checks.items():
-            if rt in tgt.resp_checks:
-                tgt.resp_checks[rt].setChecked(cb.isChecked())
+        # Response type: the table's boxes come with its rows, so a type
+        # unticked here is also kept for when it shows up there
+        unticked = {rt for rt, cb in src.resp_checks.items() if not cb.isChecked()}
+        tgt._resp_pending_unticked = set(unticked)
+        for rt, cb in tgt.resp_checks.items():
+            cb.setChecked(rt not in unticked)
 
         # Downloaded / Unlocked
         tgt.dl_true.setChecked(src.dl_true.isChecked())

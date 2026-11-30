@@ -94,6 +94,20 @@ def _form_label(w) -> str:
     return ""
 
 
+def _privacy_mask(text) -> bool:
+    """Privacy mode's stand-in for a hidden value ("[Hidden for Privacy]"),
+    which shows nothing (a screenshot of it is fine)."""
+    text = str(text or "").strip()
+    try:
+        from ofscraper.gui.utils.privacy_mode import is_privacy_placeholder
+
+        if is_privacy_placeholder(text):
+            return True
+    except Exception:
+        pass
+    return text == "[Hidden for Privacy]"
+
+
 def is_secret(w) -> bool:
     """A text field whose contents must not leave the GUI: anything on the
     Authentication pages or in a login or cookie window, and any field named,
@@ -107,11 +121,12 @@ def is_secret(w) -> bool:
         if _SECRET_AREA.search(type(node).__name__):
             return True
         node = node.parentWidget()
+    # not the tooltip: help text such as File Format's "uniqueness token"
+    # isn't a field holding a token
     hints = " ".join(
         str(x or "")
         for x in (
             w.objectName(),
-            w.toolTip(),
             w.accessibleName(),
             getattr(w, "placeholderText", lambda: "")(),
             _form_label(w),
@@ -477,7 +492,7 @@ class GuiTools:
             if isinstance(w, QLineEdit) and w.echoMode() != QLineEdit.EchoMode.Normal:
                 continue  # shown as dots
             text = w.text() if isinstance(w, QLineEdit) else w.toPlainText()
-            if text:
+            if text and not _privacy_mask(text):
                 return "a token, cookie, password or webhook is shown in plain text"
         return ""
 

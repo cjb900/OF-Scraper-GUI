@@ -43,7 +43,46 @@ def _fansly_auth_chip() -> HealthChip:
                       "Fansly credentials present (token, user agent).", "auth")
 
 
+# why the last run couldn't use the login ("Couldn't check the auth: ...",
+# "... rejected the login"); the chip only looked at the saved file, so it
+# stayed green while the run failed on the login. Cleared by a run that works.
+_login_problem = ""
+
+
+def note_login_problem(reason: str) -> None:
+    global _login_problem
+    _login_problem = " ".join(str(reason or "").split())[:300]
+
+
+def clear_login_problem() -> None:
+    global _login_problem
+    _login_problem = ""
+
+
+def is_login_problem(message) -> bool:
+    """Whether a run's error is about the login (checking it, or the site
+    refusing it), not something else."""
+    text = str(message or "").lower()
+    return any(
+        k in text
+        for k in ("check the auth", "rejected the login", "auth failed", "login was rejected",
+                  "update the auth", "authentication page")
+    )
+
+
 def _auth_chip() -> HealthChip:
+    chip = _saved_auth_chip()
+    if _login_problem and chip.level == "ok":
+        return HealthChip(
+            "auth", "Auth !", "warn",
+            f"The last run couldn't use the login: {_login_problem} "
+            "The saved credentials look complete; check the connection, or update them.",
+            "auth",
+        )
+    return chip
+
+
+def _saved_auth_chip() -> HealthChip:
     from ofscraper.gui import site_context
 
     if site_context.is_fansly():

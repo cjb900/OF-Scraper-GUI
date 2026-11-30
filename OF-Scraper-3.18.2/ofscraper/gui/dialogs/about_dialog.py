@@ -5,7 +5,7 @@ import platform
 import re
 import shutil
 
-from PyQt6.QtCore import Qt, QThreadPool, QUrl
+from PyQt6.QtCore import QTimer, Qt, QThreadPool, QUrl
 from PyQt6.QtGui import QFont, QDesktopServices
 from PyQt6.QtWidgets import (
     QCheckBox,
@@ -281,7 +281,8 @@ class AboutDialog(QDialog):
         text_key.setProperty("muted", True)
         text_row.addWidget(text_key)
         self._font_smaller_btn = QPushButton("A−")
-        self._font_smaller_btn.setFixedWidth(36)
+        # wide enough for its padding on Windows ("A−" showed as ".")
+        self._font_smaller_btn.setMinimumWidth(max(48, self._font_smaller_btn.fontMetrics().horizontalAdvance(self._font_smaller_btn.text()) + 32))
         self._font_smaller_btn.setToolTip("Decrease GUI text size")
         self._font_smaller_btn.clicked.connect(lambda: self._nudge_font_size(-1))
         text_row.addWidget(self._font_smaller_btn)
@@ -301,7 +302,8 @@ class AboutDialog(QDialog):
         self._font_size_combo.currentIndexChanged.connect(self._on_font_size_combo)
         text_row.addWidget(self._font_size_combo)
         self._font_larger_btn = QPushButton("A+")
-        self._font_larger_btn.setFixedWidth(36)
+        # wide enough for its padding on Windows ("A−" showed as ".")
+        self._font_larger_btn.setMinimumWidth(max(48, self._font_larger_btn.fontMetrics().horizontalAdvance(self._font_larger_btn.text()) + 32))
         self._font_larger_btn.setToolTip("Increase GUI text size")
         self._font_larger_btn.clicked.connect(lambda: self._nudge_font_size(1))
         text_row.addWidget(self._font_larger_btn)
@@ -378,6 +380,24 @@ class AboutDialog(QDialog):
         close_btn.clicked.connect(self.close)
         btns.addWidget(close_btn)
         layout.addLayout(btns)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        QTimer.singleShot(0, self._fit_height)
+
+    def _fit_height(self):
+        """Tall enough for the wrapped tip at this width (the window sized
+        itself before the text wrapped, so its last line was cut off)."""
+        try:
+            layout = self.layout()
+            if layout is None:
+                return
+            need = layout.totalHeightForWidth(self.width())
+            if need > 0 and need > self.height():
+                self.setMinimumHeight(need)
+                self.resize(self.width(), need)
+        except RuntimeError:
+            pass  # closed
 
     def _main_window(self):
         w = self.parent()
