@@ -51,6 +51,9 @@ ENV_EMBED = "OFSC_GUI_EMBED"
 ENV_TABS = "OFSC_GUI_TABS"
 
 CHANNEL_PREFIX = "@@OFSC_GUI "
+# testing installs: the tab window's test control settings for this site
+# (base64 JSON; see gui/devtools/window.py)
+ENV_DEVTOOLS = "OFSC_GUI_DEVTOOLS"
 
 # GUI settings copied into a new site's gui_settings.json from the OnlyFans one
 SHARED_GUI_SETTINGS = ("theme", "gui_font_size", "help_font_size", "privacy_mode")
@@ -536,7 +539,7 @@ def standalone_environment(env=None) -> dict:
     """``env`` (default: this process's) without the tab-child variables, for a
     program that must start its own GUI window, not an embedded tab."""
     env = dict(os.environ if env is None else env)
-    for name in (ENV_CHILD, ENV_EMBED):
+    for name in (ENV_CHILD, ENV_EMBED, ENV_DEVTOOLS):
         env.pop(name, None)
     return env
 
@@ -657,6 +660,42 @@ def send(kind: str, payload=None) -> None:
         stream.flush()
     except Exception:
         pass
+
+
+def encode_payload(payload) -> str:
+    return base64.b64encode(json.dumps(payload).encode("utf-8")).decode("ascii")
+
+
+def decode_payload(data: str):
+    try:
+        return json.loads(base64.b64decode(data).decode("utf-8"))
+    except Exception:
+        return None
+
+
+def child_message(kind: str, payload=None) -> bytes:
+    """A line the tab window writes to a child's stdin ("quit", or a kind
+    with a payload, e.g. "devtools")."""
+    line = kind if payload is None else f"{kind} {encode_payload(payload)}"
+    return (line + "\n").encode("utf-8")
+
+
+# child side: handlers for the tab window's messages other than "quit"
+_message_handlers: dict = {}
+
+
+def on_message(kind: str, handler) -> None:
+    """Call ``handler(payload)`` on the main thread when the tab window sends
+    ``kind`` (no-op outside a child process)."""
+    _message_handlers.setdefault(kind, []).append(handler)
+
+
+def _dispatch_message(kind, payload) -> None:
+    for handler in list(_message_handlers.get(kind, ())):
+        try:
+            handler(payload)
+        except Exception as e:
+            log.warning(f"[GUI] handling the tab window's {kind!r} message failed: {e}")
 
 
 def parse_channel_line(line: str):
@@ -787,9 +826,11 @@ def install_child_channel(app, window) -> None:
 
     class _Bridge(QObject):
         quit_requested = pyqtSignal()
+        message = pyqtSignal(str, object)
 
     bridge = _Bridge(app)
     app._ofs_site_bridge = bridge  # keep it alive
+    bridge.message.connect(_dispatch_message)
 
     def _quit():
         try:
@@ -810,10 +851,13 @@ def install_child_channel(app, window) -> None:
             return
         try:
             for line in channel:
-                if line.strip() == "quit":
+                kind, _, data = line.strip().partition(" ")
+                if kind == "quit":
                     log.info("[GUI] the tab window asked this tab to close")
                     bridge.quit_requested.emit()
                     return
+                if kind:
+                    bridge.message.emit(kind, decode_payload(data) if data else None)
         except Exception as e:
             log.warning(f"[GUI] reading the tab window's channel failed: {e}")
         else:

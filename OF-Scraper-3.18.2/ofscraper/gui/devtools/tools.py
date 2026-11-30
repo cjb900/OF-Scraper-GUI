@@ -167,6 +167,25 @@ def _window_title(w) -> str:
     return top.windowTitle() or type(top).__name__
 
 
+def _grab_without_devtools(target, window):
+    """``target.grab()`` with the Test control button left out, so pictures
+    taken for the docs don't show it."""
+    button = getattr(window, "_ofs_devtools_button", None)
+    hide = _alive(button) and button.isVisible() and button.window() is target
+    if not hide:
+        return target.grab()
+    layout = button.parentWidget().layout() if button.parentWidget() else None
+    button.hide()
+    try:
+        if layout is not None:
+            layout.activate()
+        return target.grab()
+    finally:
+        button.show()
+        if layout is not None:
+            layout.activate()
+
+
 class GuiTools:
     def __init__(self, window, settings_getter):
         self.window = window
@@ -409,7 +428,7 @@ class GuiTools:
                             return True
         return False
 
-    def screenshot(self, window=None, max_width=1600):
+    def screenshot(self, window=None, max_width=1600, main_window=False):
         if not self._settings().get("screenshots"):
             raise ToolError(
                 "Screenshots are turned off. A screenshot leaves the computer with whatever "
@@ -423,12 +442,14 @@ class GuiTools:
                     break
             if target is None:
                 raise ToolError(f"no open window is called {window!r}")
+        elif main_window:
+            target = self.window
         else:
             target = self._windows()[0]
         reason = self._secret_on_screen(target)
         if reason:
             raise ToolError(f"No screenshot: {reason}. Use list_controls or read instead.")
-        pixmap = target.grab()
+        pixmap = _grab_without_devtools(target, self.window)
         if pixmap.width() > max_width:
             pixmap = pixmap.scaledToWidth(int(max_width), Qt.TransformationMode.SmoothTransformation)
         data = QByteArray()
@@ -697,6 +718,7 @@ TOOL_SPECS = [
             "properties": {
                 "window": {"type": "string", "description": "Part of the window's title"},
                 "max_width": {"type": "integer", "minimum": 320, "maximum": 3840, "default": 1600},
+                "main_window": {"type": "boolean", "description": "The main window even when a dialog is open"},
             },
         },
     },

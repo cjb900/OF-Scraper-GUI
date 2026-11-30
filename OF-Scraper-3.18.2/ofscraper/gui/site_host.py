@@ -276,6 +276,7 @@ def _define_classes():
             self.label = site_context.site_label(site)
             self.process = None
             self.busy = False
+            self.ready = False  # the site said it's up ("ready")
             self.container = None
             self._win_id = 0
             self._buffer = b""
@@ -317,6 +318,9 @@ def _define_classes():
             )
             proc = QProcess(self)
             env = site_context.child_environment(self.embed)
+            from ofscraper.gui.utils import devtools_loader
+
+            env.update(devtools_loader.site_environment(self.host, self.site))
             from PyQt6.QtCore import QProcessEnvironment
 
             penv = QProcessEnvironment()
@@ -327,6 +331,7 @@ def _define_classes():
             proc.readyReadStandardOutput.connect(self._read)
             proc.finished.connect(self._finished)
             self.process = proc
+            self.ready = False
             self._buffer = b""
             self.message.setText(f"Starting {self.label}…")
             self.start_btn.hide()
@@ -374,15 +379,22 @@ def _define_classes():
         def _on_message(self, kind, payload):
             if kind == "window" and self.embed and isinstance(payload, dict):
                 self._embed(int(payload.get("id") or 0))
-            elif kind == "ready" and not self.embed:
-                self.message.setText(f"{self.label} is open in its own window.")
-                self.show_btn.hide()
+            elif kind == "ready":
+                self.ready = True
+                if not self.embed:
+                    self.message.setText(f"{self.label} is open in its own window.")
+                    self.show_btn.hide()
             elif kind == "busy":
                 self.busy = True
                 self.host.update_tab(self)
             elif kind == "idle":
                 self.busy = False
                 self.host.update_tab(self)
+            elif kind == "devtools_panel":
+                # a site's Test control button or Ctrl+Alt+T: the window's panel
+                opener = getattr(self.host, "_ofs_open_test_panel", None)
+                if opener is not None:
+                    QTimer.singleShot(0, opener)
             elif kind == "close_all":
                 # Update now in a tab: close every site, as the close button does
                 QTimer.singleShot(0, self.host.close)
@@ -445,6 +457,7 @@ def _define_classes():
                 f"host_closing={int(bool(self.host.closing))}",
             )
             self.busy = False
+            self.ready = False
             if self.container is not None:
                 self.stack.removeWidget(self.container)
                 self.container.deleteLater()
@@ -482,6 +495,10 @@ def _define_classes():
                 self.tabs.addTab(tab, tab.label)
             self.tabs.currentChanged.connect(self._on_tab_changed)
             self.setCentralWidget(self.tabs)
+            # testing installs: one test control server for both tabs
+            from ofscraper.gui.utils import devtools_loader
+
+            devtools_loader.install_window(self)
             if not embed:
                 self.resize(520, 300)
                 self.statusBar().showMessage(

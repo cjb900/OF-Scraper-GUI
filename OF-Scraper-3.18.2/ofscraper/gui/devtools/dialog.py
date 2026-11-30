@@ -46,6 +46,16 @@ class DeveloperDialog(QDialog):
         self.port = QSpinBox()
         self.port.setRange(1024, 65535)
         self.port.setValue(int(values["port"]))
+        if getattr(control, "window_wide", False):
+            intro.setText(
+                "<b>Test control (MCP)</b> for this whole window: one server for the "
+                "OnlyFans and Fansly tabs. A client such as Claude Code on this computer "
+                "can switch tabs, start a site, and see and use either site: read the "
+                "controls and tables, click, type and change settings, as you would. "
+                "Screenshots show the window with its tabs. It's for testing the GUI. It "
+                f"listens on {dev_settings.HOST} (this computer only) and needs the token "
+                "below. The sites' own servers are started for it and only it uses them."
+            )
         form.addRow("Port:", self.port)
 
         self.screenshots = QCheckBox("Allow screenshots of this window")
@@ -60,6 +70,14 @@ class DeveloperDialog(QDialog):
         self.account = QCheckBox("Allow Like / Unlike (they act on your account)")
         self.account.setChecked(bool(values["account_actions"]))
         form.addRow(self.account)
+
+        self.hide_button = QCheckBox("Hide the Test control buttons (Ctrl+Alt+T opens this panel)")
+        self.hide_button.setChecked(bool(values.get("hide_button")))
+        self.hide_button.setToolTip(
+            "For screenshots: test control keeps working, but its buttons aren't shown in "
+            "the window. Test control's own screenshots always leave them out."
+        )
+        form.addRow(self.hide_button)
 
         self.token = QLineEdit(values["token"])
         self.token.setObjectName("devtools_token")  # masked for test control
@@ -114,11 +132,12 @@ class DeveloperDialog(QDialog):
             "screenshots": self.screenshots.isChecked(),
             "account_actions": self.account.isChecked(),
             "token": self.token.text(),
+            "hide_button": self.hide_button.isChecked(),
         }
 
     def _refresh(self, *_):
         try:
-            self.command.setText(dev_settings.connect_command(self.values()))
+            self.command.setText(self.control.connect_command(self.values()))
             self.state.setText(self.control.state_text())
         except RuntimeError:
             pass  # closed

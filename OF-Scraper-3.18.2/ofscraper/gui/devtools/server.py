@@ -56,7 +56,10 @@ class TestControl(QObject):
         super().__init__(parent or window)
         self.window = window
         self.bridge = MainThreadBridge(self)
-        self.values = dev_settings.load()
+        # in the tab window: settings come from the window (window.py)
+        managed = dev_settings.managed()
+        self.managed = managed is not None
+        self.values = managed if managed is not None else dev_settings.load()
         self.tools = GuiTools(window, lambda: self.values)
         self._server = None
         self._thread = None
@@ -77,7 +80,23 @@ class TestControl(QObject):
             return f"Test control: error ({self.error})"
         if not self.running:
             return "Test control: off"
+        if self.managed:
+            return "Test control: via window"  # the window's button says more
         return "Test control: connected" if self.connected() else "Test control: on"
+
+    # --- what the server offers (the tab window's server changes these) ---------
+
+    def server_name(self) -> str:
+        return f"ofscraper-gui-{dev_settings.site()}"
+
+    def instructions(self) -> str:
+        return INSTRUCTIONS
+
+    def tool_specs(self) -> list:
+        return TOOL_SPECS
+
+    def connect_command(self, values: dict) -> str:
+        return dev_settings.connect_command(values)
 
     def start(self) -> bool:
         if self.running:
@@ -114,6 +133,22 @@ class TestControl(QObject):
         if self._thread is not None:
             self._thread.join(timeout=3)
             self._thread = None
+        self.status_changed.emit(self.state_text())
+
+    def apply_managed(self, values) -> None:
+        """New settings from the tab window (not saved: the window keeps them)."""
+        if not isinstance(values, dict):
+            return
+        values = dev_settings.normalize(values)
+        restart = self.running and (
+            values["port"] != self.values["port"] or values["token"] != self.values["token"]
+        )
+        self.managed = True
+        self.values = values
+        if restart or not values["enabled"]:
+            self.stop()
+        if values["enabled"]:
+            self.start()
         self.status_changed.emit(self.state_text())
 
     def apply_settings(self, values: dict) -> None:
@@ -223,13 +258,13 @@ class TestControl(QObject):
                 result = {
                     "protocolVersion": asked if asked in PROTOCOL_VERSIONS else PROTOCOL_VERSIONS[0],
                     "capabilities": {"tools": {"listChanged": False}},
-                    "serverInfo": {"name": f"ofscraper-gui-{dev_settings.site()}", "version": _patch_id()},
-                    "instructions": INSTRUCTIONS,
+                    "serverInfo": {"name": self.server_name(), "version": _patch_id()},
+                    "instructions": self.instructions(),
                 }
             elif method == "ping":
                 result = {}
             elif method == "tools/list":
-                result = {"tools": TOOL_SPECS}
+                result = {"tools": self.tool_specs()}
             elif method == "tools/call":
                 result = self.call_tool(params.get("name"), params.get("arguments") or {})
             else:
