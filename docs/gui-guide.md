@@ -4,13 +4,13 @@
 
 # GUI guide
 
-This guide describes the **3.17.1** patch. The 3.14.7 patch has the same pages for OnlyFans, but no Fansly tab and no **Update now**; older patches have fewer features. See [Versions](versions.md) for what each one includes.
+This guide describes the **3.18.2** patch. The 3.17.1, 3.18.0 and 3.18.1 patches have most of these pages; the **Tools** page, **Dry run**, **Refresh the creator list** in daemon mode and the Discord **SUMMARY** level are 3.18.2 only, and PostgreSQL needs 3.18.0 or later. The 3.14.7 patch has the same pages for OnlyFans, but no Fansly tab and no **Update now**; older patches have fewer features. See [Versions](versions.md) for what each one includes.
 
 Every **?** button in the app opens the matching part of the built-in **Help / README** page, which has the full field-by-field reference.
 
 ## OnlyFans and Fansly
 
-The window has an **OnlyFans** tab and a **Fansly** tab (3.17.1). Each tab is its own copy of the GUI with its own settings, login and databases, so both sites can scrape at the same time without mixing anything. A tab whose site is downloading shows **●** before its name.
+The window has an **OnlyFans** tab and a **Fansly** tab (3.17.1 and later). Each tab is its own copy of the GUI with its own settings, login and databases, so both sites can scrape at the same time without mixing anything. A tab whose site is downloading shows **●** before its name.
 
 - The window opens on the site you used last (or the one given with `--site onlyfans` / `--site fansly`). Click **Start Fansly** (or **Start OnlyFans**) in the other tab to run both
 - Closing the window stops both sites cleanly; if one is still downloading you're asked first
@@ -68,7 +68,7 @@ Signing in to Fansly: see [Fansly authentication](#fansly-authentication).
 
 ### About & text size
 
-Click the sidebar version button (e.g. **`v3.17.1`**) — or **Help / README → About** — to open **About OF-Scraper**. Opening it again focuses the same window (it does not stack duplicates).
+Click the sidebar version button (e.g. **`v3.18.2`**) — or **Help / README → About** — to open **About OF-Scraper**. Opening it again focuses the same window (it does not stack duplicates).
 
 <details><summary>Screenshot</summary>
 
@@ -85,8 +85,8 @@ Click the sidebar version button (e.g. **`v3.17.1`**) — or **Help / README →
 - **FFmpeg** and **FFprobe** paths/status
 - **Updates** — status line after you run **Check for updates**, which looks for a new release of this GUI on GitHub, plus **Open GUI releases**
 - On startup the GUI also quietly checks GitHub; if a new GUI release exists you get a one-time prompt (Open release page / Dismiss this version / Later)
-- **Update now** (3.17.1; in the update prompt and in About when an update is found) — downloads the new patch script, checks it's the expected patch, closes OF-Scraper (asking first if a site is downloading) and runs the script in a console window. Answer its questions there; at the end it offers to start the GUI again. On Linux it needs a terminal program (gnome-terminal, konsole, xterm, …); without one you're shown the command to run. See [Install → Updating from the GUI](install.md#updating-from-the-gui-update-now)
-- **Include testing builds** (3.17.1, off by default) — also offers builds from the GUI's `testing` branch before they're released. For testers; testing builds can have bugs
+- **Update now** (3.17.1 and later; in the update prompt and in About when an update is found) — downloads the new patch script, checks it's the expected patch, closes OF-Scraper (asking first if a site is downloading) and runs the script in a console window. Answer its questions there; at the end it offers to start the GUI again. On Linux it needs a terminal program (gnome-terminal, konsole, xterm, …); without one you're shown the command to run. See [Install → Updating from the GUI](install.md#updating-from-the-gui-update-now)
+- **Include testing builds** (3.17.1 and later, off by default) — also offers builds from the GUI's `testing` branch before they're released. For testers; testing builds can have bugs
 - Newer OF-Scraper versions on PyPI are never offered: a bare OF-Scraper upgrade can stop the GUI from starting. Update by running the new release's patch script (or **Update now**), which installs the OF-Scraper version the GUI was tested with
 
 **Text size (global GUI scaling)**
@@ -120,7 +120,8 @@ Click the sidebar version button (e.g. **`v3.17.1`**) — or **Help / README →
 </details>
 
 - Toggle **Privacy** in the bottom of the sidebar for safe screenshots / demos
-- Masks auth fields, Save Location / webhook / FFmpeg / CDM paths, model names, and table usernames
+- Masks auth fields, Save Location / webhook / FFmpeg / CDM paths, model names, table usernames and the Fansly signed-in name
+- One switch for both tabs: turning it on or off in one tab does the same in the other
 - Masked Configuration fields can't be edited; an empty one shows *Hidden by Privacy mode — turn it off to edit*
 - Discord messages are not masked: they need the creator names
 - Extra redaction in the console log; preference saved in `gui_settings.json`
@@ -278,12 +279,16 @@ Buttons:
 - When OnlyFans or the dynamic rules can't be reached, **Test Credentials** and the model list say **network or server problem** instead of blaming your credentials. Check your connection or try again later before changing your auth
 - If OnlyFans asks for **age verification** (error code 117), Test Credentials explains it. Finish the verification in your browser, then copy the auth by hand from a request made after it (Import Cookies and the browser login don't pick up the verified session). Steps: in-app **Help → Auth Issues → Age verification**
 - Dialog text also suggests trying Dynamic Mode and/or SSL Verify → `false` when auth looks correct but model load still fails
+- **During a scrape**, a login the site rejects ends the run at once with *<site> rejected the login. Update the auth on the Authentication page…* instead of carrying on until the first download fails. A run that can't check the login at all (offline, VPN blocked) ends with the reason in an error box, the status bar says **Failed**, and History records it as an error. In daemon mode the next run still starts on schedule
+- Missing or incomplete Fansly auth ends the run and points at the Authentication page; the GUI never waits for a token typed in the terminal behind it
 
 ## Configuration
 
 Edit all OF-Scraper settings without touching `config.json` directly. Settings are organized into tabs. Each tab’s **?** button jumps to the matching section in the built-in Help page (full field reference, placeholders, and examples).
 
 **Save** and scrape start both validate key settings (Save Location, File Format uniqueness, Directory Format under Save Location, length bounds, FFmpeg path, empty download filters). **Errors block** save/start; **warnings** ask whether to continue.
+
+A saved change applies straight away, including to **Test Credentials** (for example a new Dynamic Mode), without waiting for the next scrape. Values you didn't touch are saved exactly as they were: a space replacer of one space, a size limit of `0` and an empty black list are kept, not turned into empty text.
 
 - **General** — profile name, metadata path, Discord webhook
   - **Main Profile** / **Metadata Path** — default profile and where model DB/metadata files live (supports placeholders)
@@ -321,7 +326,7 @@ Edit all OF-Scraper settings without touching `config.json` directly. Settings a
 </details>
 
 - **Scripts** — optional external scripts under `script_options` in `config.json` (leave paths empty/`null` to disable):
-  - **After Action Script** — runs after an action for each model has completed
+  - **After Action Script** — runs after an action (download, like or unlike) for each model has completed; GUI runs call it too since v528 (before that only command-line runs did)
   - **Post Script** — runs after all actions for all models have completed
   - **Naming Script** — can rewrite the final filename/path before download (disabled by default)
   - **Preferred file extensions** — optional per-type remaps (each type off by default). Check **Images**, **Videos**, and/or **Audios** to replace only that type’s `{ext}` in the saved filename (**no convert/remux**). Settings live under `file_options` (`override_*_extension` + `image_extension` / `video_extension` / `audio_extension`)
@@ -556,6 +561,33 @@ Open **Manage DBs** and choose the **PostgreSQL creators** tab. It works once th
 - The button is off while this window is scraping. Make sure the other tab and daemon mode aren't scraping either.
 - It can't be undone. Back up first with `pg_dump` if unsure ([PostgreSQL](postgresql.md#backups)).
 
+## Tools
+
+<details><summary>Screenshot</summary>
+
+<img src="images/Tools-Page.png" width="700" alt="The Tools page on the OnlyFans tab: the Tool list with Check my setup chosen, its description, Also test the login with the site, the Run and Cancel buttons, and the Check my setup report in the Output box with PASS, WARN and SKIP rows">
+
+</details>
+
+The **🧰 Tools** page (3.18.2) runs OF-Scraper's offline tools for the tab's site. They work on your downloads and databases without scraping. Pick a tool, pick a creator if it needs one, and press **Preview** (or **Run** for tools that only report). The output appears in the box below as it runs.
+
+| Tool | What it does | Second button |
+|---|---|---|
+| **Check my setup** (`doctor`) | Checks the config, login, CDM keys, FFmpeg, folders and database for this site, and says what to fix. On the Fansly tab the OnlyFans login and CDM keys are skipped. **Also test the login with the site** contacts the site | — |
+| **Check downloaded files** (`verify`) | Compares a creator's files with the database: files that are missing or the wrong size. **Compare file contents too** also finds damaged files (slower) | **Mark missing as not downloaded**: the next scrape downloads them again. Files on disk aren't touched |
+| **Rename files to the current name format** (`rename_to_format`) | After you change the file or folder format in Configuration, lists the new name of each existing file | **Rename the files**: renames and moves them, updates the database and writes an undo file (the output says where). `user_data.db` files only, not PostgreSQL |
+| **Move files after a username change** (`move_creator_files`) | Lists the files in the folder of a creator's old username | **Move the files** to the current name's folder and update the database |
+| **Find files that overwrote each other** (`recover_collisions`) | Finds downloads that were saved to the same file name, where one replaced the other | **Mark them for download**: the next scrape gets each one again. Writes an undo file |
+| **Show creators' past usernames** (`creator_names`) | Every username each creator account has been seen with | — |
+
+- Tools that change something only report at first. The second button becomes available after a **Preview** of the same tool and creator, and asks you to confirm
+- The second button is off while this tab is scraping. Make sure no scrape of that creator is running in the other tab or in daemon mode either
+- **Cancel** stops a running tool
+- The creator list comes from the profile's `user_data.db` files, or from PostgreSQL when the tab uses it. **Refresh list** reads it again
+- Each tool runs as `python -m ofscraper <tool>` with this tab's `config.json` and profile; the command is shown at the top of the output and in the log (`[GUI Tools] …`)
+- With Privacy mode on, creator names in the output are masked
+- Every option of each tool: OF-Scraper's `reference/cli.md`
+
 ## Running a scrape
 
 The usual flow is **Select Action → Select Content Areas & Filters → Select Models → Scraping page → Start Scraping >>** (with an optional **Confirm scrape** review).
@@ -683,10 +715,12 @@ Choose which types of posts to scrape and apply filters before the scrape begins
 - **Media type filter** — limit the scrape to Images, Videos, and/or Audios
 - **Post count limit** — cap the number of posts fetched per creator
 - **Rescrape everything** — force a full history scan, ignoring the "start after last seen" cache; use this after changing filters or to do a complete rebuild
-- **Include Post Text** — when enabled, the text body of each post is included alongside the downloaded media
+- **Include Post Text** — saves each post's text as a `.txt` file with the creator's downloads (with the default folder format, in a `Text` folder inside the area's folder, e.g. `Posts/Text`). Text files are written even when a run finds no new media. The Discord run card and the log show *Text files: N saved, N skipped, N failed*
+  - **Name text files from post text** — names each `.txt` from the post's caption (cut to **Text Length**) instead of the post ID. An empty caption falls back to the post ID
 - **Video quality** — choose **Default**, **240**, **720**, or **source**; equivalent to the `-q` / `--quality` CLI flag
-- **Daemon Mode** — set a repeat interval (1–1440 minutes) so the scraper runs automatically on a schedule; optional system notification, sound alert, and **@here Discord ping when new content is found**
-- **Allow duplicates** — when enabled, keep multiple copies of the same `media_id` across posts/areas. Optional sub-option: **Also keep Messages + Purchased copies of the same media** (default off) — collapses Messages↔Purchased/Paid to Messages only while still keeping other area reposts
+- **Daemon Mode** — set a repeat interval (1–1440 minutes) so the scraper runs automatically on a schedule; optional **Refresh the creator list before each run**, system notification, sound alert, and **@here Discord ping when new content is found**. See [Daemon mode](#daemon-mode-auto-repeat-scraping)
+- **Dry run** (3.18.2, Advanced Scrape Options) — see [Dry run](#dry-run)
+- **Allow duplicates** — off (the default), media that appears in several posts is downloaded once. On, it is downloaded once for each post, with its own file name (OF-Scraper's `--allow-dupes`). A message that Purchased also lists counts as one post. (3.18.0 and later; the older **Also keep Messages + Purchased copies** sub-option is gone)
 - **Username filter** — pre-filter the model list to only show specific creators
 
 Once you're happy with your selections, click **Next** to load and choose your models.
@@ -694,6 +728,22 @@ Once you're happy with your selections, click **Next** to load and choose your m
 Settings on this page are **not saved automatically**. Use the buttons in the lower-right of the navigation bar to manage persistence:
 - **Save Settings** — saves the current selections to `gui_settings.json` so they are restored on the next launch (shows a confirmation dialog before saving)
 - **Reset Settings** — clears all saved area settings and restores every option to its default state (shows a confirmation dialog before resetting — defaults to No to prevent accidental clears)
+
+#### Dry run
+
+<details><summary>Screenshot</summary>
+
+<img src="images/dry-run-report.png" width="600" alt="The Dry run window after a dry run of one creator: how many files a download would attempt, per area, with a few example paths, and the Show Details button">
+
+</details>
+
+**Advanced Scrape Options → Dry run** (3.18.2, OF-Scraper's `--dry-run`) shows what a download would do without doing it:
+
+- The scan runs as usual, but **nothing is downloaded and nothing is changed**: the creator databases and the cache are copied for the scan, and the copies are removed afterwards
+- When it ends, a **Dry run** window says how many files a download would attempt, per creator and area, with a few example paths. **Show Details** has the whole report; it's in the log too
+- Counts are "up to": size limits and a skip script are only decided during a real download
+- Download runs only. It doesn't work with PostgreSQL (the run stops and says so) or with daemon mode (ticking one unticks the other), and no Discord summary is sent
+- It isn't saved with the other options, and **New Scrape** or **Reset Settings** unticks it
 
 ### Select Models
 
@@ -721,6 +771,7 @@ A searchable, filterable table of all creators you are subscribed to. From here 
   </details>
 
 - **Reload Models** — a **Reload Models** button appears in the navigation bar after models load, letting you re-fetch the model list without going back to the Select Action page
+- The list always shows the creators loaded last: after **Back** to change the user list (or clear it), **Next** lists the new set, and after a scrape **New Scrape** lists every subscription again, not only the creators the last run used
 
 Click **Next >>** when you have selected the creators you want to process. That opens the **Scraping page** (media table), where you review filters and start the job.
 
@@ -816,11 +867,17 @@ The main scrape workspace after models are selected. Until you press **Start Scr
 
 </details>
 
-- Unified footer: phase badge (Ready / Running / Cancelling / Daemon / Complete), status text, progress, row count
+<details><summary>Screenshot: Failed</summary>
+
+<img src="images/status-failed.png" width="700" alt="The status strip after a run that couldn't reach the site: a red Failed badge and Scrape failed — see the error message and the log, with the error box above">
+
+</details>
+
+- Unified footer: phase badge (Ready / Running / Cancelling / Daemon / Complete / **Failed**), status text, progress, row count. **Failed** (red) means the run stopped with an error, for example the site couldn't be reached; the status text says *Scrape failed — see the error message and the log*
 - Live **elapsed timer** while a scrape is running
 - Clickable **Auth**, **Config**, and **Key** health chips (green / orange / red) — hover for detail; click to open the matching settings page
 - Live **per-model badge bar** above the table during scrapes
-- After a run, a **Download failures** dialog lists failed items (filter table / add to cart in check mode)
+- After a run, a **Download failures** dialog lists failed items (filter table / add to cart in check mode). A failed download is retried once with fresh links; items the retry downloaded aren't listed
 - Console panel **height is remembered** across relaunch / returning to the scrape page
 
 ### Confirm scrape (pre-start review)
@@ -903,7 +960,7 @@ Check modes (**Post Check**, **Message Check**, **Paid Check**, **Story Check**)
 - **Did I get everything?** Each check logs one line per creator, for example `Check for creator: 120 items, 110 downloaded, 6 not downloaded, 4 locked; images 70/70, videos 40/50 (4 locked)`. *Not downloaded* items can be added to the cart; *locked* ones haven't been bought. The site's own profile counts can be higher: Fansly, for one, counts reposts and media no longer on any post
 - Running a normal scrape after a check in the same window uses your normal settings again (it no longer inherits the check's options and re-downloads everything)
 
-**On Fansly** (3.17.1), Post Check scans the Timeline and, if ticked, Walls (Fansly has no separate pinned, archived or stream lists); Message Check scans the creator's conversation and your purchases from them; Paid Check scans your purchases. Story Check is OnlyFans only.
+**On Fansly** (3.17.1 and later), Post Check scans the Timeline and, if ticked, Walls (Fansly has no separate pinned, archived or stream lists); Message Check scans the creator's conversation and your purchases from them; Paid Check scans your purchases. Story Check is OnlyFans only.
 
 #### Check options
 
@@ -936,6 +993,7 @@ When you pick a check mode on **Select Action**, a **Check options** box with tw
 
 - Enable from **Select Content Areas & Filters → Daemon Mode**
 - Sets an interval (1–1440 minutes) for repeated scraping runs
+- **Refresh the creator list before each run** (3.18.2, OF-Scraper's `--refresh-users`): reads your subscriptions again before each run. If every creator was selected (or the run started with `--username ALL`), new subscriptions are added and ones that ended drop out, through the same filters and user lists as the first run. If you picked certain creators, they stay, minus any you're no longer subscribed to. If the list can't be read (for example the network is down), the last one is kept. The log says *Creator list refreshed: N creator(s)*. In Docker, add `--refresh-users` to `GUI_ARGS`, `ONLYFANS_GUI_ARGS` or `FANSLY_GUI_ARGS`
 - While waiting between runs, a **countdown timer** is shown in the table toolbar with wall-clock ETA
 - **Last-run chip** between cycles shows downloads / fails / size from the previous cycle
 - Optional **system tray notification** when each run starts (all platforms)
@@ -959,6 +1017,7 @@ When you pick a check mode on **Select Action**, a **Check options** box with tw
 - User list auto-start: `ofscraper --gui -ul testing -a download -o all` (the option is `-ul` or `--userlist`; `--ul` with two dashes doesn't exist)
 - Fansly My lists auto-start: `ofscraper --gui --site fansly --ml testing -a download -o all` (`--ml` is the same option as `-ul`)
 - Unattended CLI / Docker `GUI_ARGS` auto-start skips interactive scrape-confirm / disk / remote-key dialogs so a container can start without a click
+- Configuration **warnings** (for example an FFmpeg path that doesn't exist in the container) are written to the log and the auto-started scrape goes ahead; an **error** that makes scraping impossible stops it with *Auto-start stopped* and the reason in the log. Runs you start by clicking still ask
 - This is also how the Docker container starts a scrape automatically via the `GUI_ARGS` environment variable (see [Docker](docker.md))
 
 ### Discord webhook integration
@@ -971,11 +1030,21 @@ The GUI includes a Discord webhook toggle that controls whether scraping activit
 - When the `--discord` flag is also passed on the command line, the CLI value takes precedence
 
 **Notification level selector**
-- Choose **LOW** (warnings, errors, and run summary only) or **NORMAL** (all events). Defaults to **LOW**
+- Choose **SUMMARY**, **LOW** or **NORMAL**. Defaults to **LOW**
+  - **SUMMARY** (3.18.2): one short message per run (each daemon run too), e.g. *OnlyFans, main_profile: 1 creators, 0 new files (0 bytes), 0 failed. Took 4 s.* Creators that didn't finish are counted too. Nothing else is sent, not even the per-run scrape summary or an @here mention: the quietest choice for a daemon
+  - **LOW**: warnings, errors and the run summary
+  - **NORMAL**: every progress message
+
+  <details><summary>Screenshot: SUMMARY</summary>
+
+  <img src="images/Discord-summary.png" width="600" alt="A run at the SUMMARY level in Discord: the only message it sends, from OF-Scraper · OnlyFans: OnlyFans, main_profile: 1 creators, 0 new files (0 bytes), 0 failed. Took 4 s.">
+
+  </details>
+
 - On first enable, a one-time prompt asks if you want to save `LOW` as the permanent default in `gui_settings.json`
 - In 3.14.3 and 3.12.9, Discord always fires at the `NORMAL` level with no selector
 
-**How runs look in Discord** (3.17.1)
+**How runs look in Discord** (3.17.1 and later, LOW and NORMAL)
 - Messages post as **OF-Scraper · OnlyFans** or **OF-Scraper · Fansly**, and each run starts with *▶ Scrape started · <site> · N models*
 - Lines are sent together, one message per creator, instead of one message per line (this also keeps under Discord's rate limit)
 - The Final Stats Summary is in a code block so its columns line up; the run totals are a card, green when nothing failed and red when something did
@@ -993,7 +1062,7 @@ After each completed scrape run, a summary is automatically posted to your Disco
 
 - Shows each creator's name, new files downloaded this run with type breakdown, and total downloaded vs total in DB
 - Per-run counts reset to zero at the start of each run — if nothing new was downloaded, the summary shows `0 new this run`
-- Works with any Discord level (`LOW` or `NORMAL`)
+- Sent at the `LOW` and `NORMAL` levels (`SUMMARY` sends its own one-line message instead)
 - Requires a webhook URL configured in Configuration → General
 
 **@here Discord ping** *(daemon mode, all versions)*
@@ -1015,7 +1084,7 @@ When using daemon mode, an optional **@here Discord mention when new content is 
 
 - **DRM Duration Match %** (default 98%) — reject empty/tiny muxes and files whose playback duration is too short vs expected; failed checks delete the bad file for retry
 - Download stall watchdog and stricter `.part` finalize (Content-Range aware resume)
-- Media / DRM / license URLs must use allowlisted hosts (`onlyfans.com`, `cloudfront.net`, and `fansly.com` on 3.17.1; extend via Configuration → Advanced → **Media Host Suffixes** or `OFSC_MEDIA_HOST_SUFFIXES`)
+- Media / DRM / license URLs must use allowlisted hosts (`onlyfans.com`, `cloudfront.net`, and `fansly.com` on 3.17.1 and later; extend via Configuration → Advanced → **Media Host Suffixes** or `OFSC_MEDIA_HOST_SUFFIXES`)
 - Download paths confined under Save Location (and temp root for `.part` files)
 - Remote Key Mode (`cdrm` / `cdrm2` / `keydb`) warnings; new installs default to **manual** CDM; remote helpers never send session cookies
 - About / sidebar update check against this GUI's GitHub releases (never PyPI); first-run welcome for `--gui` and plugins

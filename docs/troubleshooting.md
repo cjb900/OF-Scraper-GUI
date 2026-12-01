@@ -6,16 +6,16 @@
 
 The in-app **Help / README** page has the most detailed troubleshooting (especially **Auth Issues**). This page covers the common problems and where to look. For Docker-specific problems, see [Troubleshooting Docker](docker.md#troubleshooting-docker).
 
-When reporting a problem, include your **GUI patch id** (sidebar version button → **About**, e.g. `20261111_gui_3_14_7_v422`) and the relevant log lines.
+When reporting a problem, include your **GUI patch id** (sidebar version button → **About**, e.g. `20261130_gui_3_18_2_v534`) and the relevant log lines.
 
 ## The patch or the GUI won't install or start
 
 - **Python:** 3.11 and 3.12 are supported, and newer versions also work. **If you run into issues with a newer Python version, use Python [3.11.6](https://www.python.org/downloads/release/python-3116/).** See [Install → Python version](install.md#python-version)
 - **Linux: the GUI aborts at start** with `xcb-cursor0 or libxcb-cursor0 is needed to load the Qt xcb platform plugin` or `libGL.so.1: cannot open shared object file`: system libraries Qt needs are missing. Run the patch script again (3.17.1 `v490` or 3.14.7 `v491` and newer install them) or install them yourself. Qt names `xcb-cursor0` whichever X11 library is missing, so installing only that one may not be enough. See [Install → Linux system libraries](install.md#linux-system-libraries)
 - **OF-Scraper not found:** the script asks how to install it, or use `--target /path/to/site-packages/ofscraper`. See [Install](install.md#if-of-scraper-is-not-detected)
-- **Broken or corrupt install** (e.g. after an interrupted install, or `ofscraper` / the GUI fails to start with import errors): run `python patch_ofscraper_3.14.7_gui.py --force`. It reinstalls OF-Scraper 3.14.7 and all GUI dependencies from scratch, then patches. See [Install → Repairing a broken install](install.md#repairing-a-broken-install---force)
-- **`ofscraper --gui` runs the wrong copy:** if you are inside a source folder such as `OF-Scraper-3.14.7/`, run it from another folder (e.g. your home folder)
-- **Undo the patch:** `python patch_ofscraper_3.14.7_gui.py --restore /path/to/backup` (the backup path is printed when you patch)
+- **Broken or corrupt install** (e.g. after an interrupted install, or `ofscraper` / the GUI fails to start with import errors): run the patch script for your version with `--force`, e.g. `python patch_ofscraper_3.18.2_gui.py --force`. It reinstalls OF-Scraper (3.18.2 here) and all GUI dependencies from scratch, then patches. See [Install → Repairing a broken install](install.md#repairing-a-broken-install---force)
+- **`ofscraper --gui` runs the wrong copy:** if you are inside a source folder such as `OF-Scraper-3.18.2/`, run it from another folder (e.g. your home folder)
+- **Undo the patch:** `python patch_ofscraper_3.18.2_gui.py --restore /path/to/backup` (the backup path is printed when you patch)
 
 ## Login and authentication
 
@@ -23,6 +23,8 @@ When reporting a problem, include your **GUI patch id** (sidebar version button 
 - Credentials look right but loading still fails: try another **Dynamic Mode** (Configuration → Advanced). Behind a proxy or antivirus that inspects TLS, try **SSL Verify** = `false` (less secure)
 - **"Network or server problem"** in Test Credentials or the model list means OnlyFans or the dynamic rules couldn't be reached, not that your login is wrong. Check your connection, VPN or proxy, and try again
 - **Age verification (code 117)**: finish the verification in your browser, then copy the auth by hand (DevTools) from a request made after it, Save, and run **Test Credentials** again. Import Cookies and the browser login don't pick up the verified session. Steps: in-app **Help → Auth Issues → Age verification**
+- **A scrape ends with "… rejected the login" or "Couldn't check the auth: …"** (3.18.1 and later): the run stopped instead of carrying on with a login that doesn't work; the status bar says **Failed**. *Rejected* means the site refused the saved login: update it on the Authentication page. *Couldn't check* means the site couldn't be reached (offline, VPN, firewall); your login may be fine. In daemon mode the next run starts on schedule
+- **Check my setup** on the **Tools** page (3.18.2) checks the config, login, keys, FFmpeg and folders in one go and says what to fix. Tick **Also test the login with the site** to test the login too
 - The in-app **Help → Auth Issues** walks through every capture method, including copying headers by hand from DevTools
 
 ## DRM videos are skipped or fail
@@ -57,10 +59,13 @@ Older versions (and a File Format with no unique token, e.g. `{date}-{time}_{cou
 
 `recover_collisions` finds those media in a model's database and marks them **not downloaded**, so the next normal scrape fetches them again. It never touches your files, and it can only bring back media the site **still offers**.
 
+**With the 3.18.2 patch, use the Tools page:** **🧰 Tools → Find files that overwrote each other**, pick the creator, **Preview**, then **Mark them for download** (an undo file is written; the output says where). It works with PostgreSQL too. The steps below are for the command line and older patches.
+
 1. **Close OF-Scraper** (GUI and CLI).
 2. Find the model's database: `<config>/<profile>/.data/<model_id>/user_data.db` (e.g. `~/.config/ofscraper/main_profile/.data/123456/user_data.db`; Windows: `%USERPROFILE%\.config\ofscraper\...`).
 3. **Preview** (read-only):
    `python -m ofscraper.commands.recover_collisions "<path to user_data.db>"`
+   On 3.18.2 the command is `python -m ofscraper recover_collisions "<path to user_data.db>"` (the `ofscraper.commands.…` form stops with an import error there; use this form in steps 4 and the undo too).
    Use the same Python that OF-Scraper is installed with (e.g. `~/.local/share/pipx/venvs/ofscraper/bin/python` for pipx on Linux).
 4. **Apply** (saves an undo file next to the database first):
    `python -m ofscraper.commands.recover_collisions "<path to user_data.db>" --apply`
@@ -69,6 +74,14 @@ Older versions (and a File Format with no unique token, e.g. `{date}-{time}_{cou
 **Undo:** `python -m ofscraper.commands.recover_collisions "<db>" --undo "<db>.collision-undo-<id>.json"` previews; add `--apply` to restore.
 
 Check the preview first: the same picture re-posted under a new media id shares a name with **identical content** (nothing was lost), and if you de-duplicated your library with **hard links**, different media really do share one file. The in-app Help (**Troubleshooting → Recovering files lost to old filename collisions**) has the full details.
+
+## Downloaded files are missing, or named the old way
+
+With the 3.18.2 patch, the **Tools** page fixes these without a full rescrape ([GUI guide → Tools](gui-guide.md#tools)):
+
+- **Files deleted or moved by hand, but the GUI says they're downloaded:** **Check downloaded files** → Preview lists the missing ones; **Mark missing as not downloaded** makes the next scrape get them again. (Check mode's **Compare with files on disk** shows the same in the table.)
+- **Changed the file or folder format and want old files to match:** **Rename files to the current name format** → Preview shows the new names; **Rename the files** renames them and writes an undo file
+- **A creator changed username and their files are in the old folder:** **Move files after a username change**
 
 ## The GUI crashed or froze
 

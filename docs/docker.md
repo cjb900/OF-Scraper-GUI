@@ -203,6 +203,7 @@ environment:
 - Add `--refresh-users` to a daemon's arguments to read the subscriptions again before each run, so creators you subscribe to later are scraped without restarting the container (and ended ones drop out). Without it, the daemon keeps the creators found when it started.
 - **Fansly and `-ts` / `--sub-status active`:** on Fansly this keeps only creators with a paid subscription that hasn't ended. Creators you follow for free have no subscription, so they're dropped. Leave the flag out to scrape everyone you follow.
 - Discord messages say which site they come from ("OF-Scraper · OnlyFans" / "OF-Scraper · Fansly").
+- `--discord summary` (3.18.2) sends one short message per daemon run (creators, new files, failures) and nothing else: the quietest choice for a container that runs all day. `--discord low` and `--discord normal` send the usual messages.
 
 ## PostgreSQL (optional, 3.18.0 and later)
 
