@@ -5655,7 +5655,11 @@ class AuthPage(QWidget):
             )
 
             # Build result message
-            msg_parts = [f"Imported: {', '.join(imported)}"]
+            msg_parts = [
+                f"Imported: {', '.join(imported)}",
+                # not saved yet: Reload or leaving the page lost them
+                "Click Save to keep them (they aren't saved yet).",
+            ]
             if browser_name in {"zenbrowser", "firefox"}:
                 src = cookies.get("_firefox_profile") or ""
                 try:

@@ -1303,6 +1303,8 @@ class TablePage(QWidget):
                 area_page.is_notify_enabled(),
                 area_page.is_sound_enabled(),
             )
+            self.stop_daemon_btn.setEnabled(True)
+            self.stop_daemon_btn.setText("Stop Daemon")
             self.stop_daemon_btn.show()
             self.daemon_status_label.show()
             self.daemon_status_label.setText("Daemon mode active")
@@ -1895,6 +1897,10 @@ class TablePage(QWidget):
     def _on_daemon_stopped(self):
         """Reset UI when daemon mode is stopped."""
         self.stop_daemon_btn.hide()
+        # ready for the next daemon: it kept "Stopping..." (disabled), so a
+        # daemon started after a stop couldn't be stopped
+        self.stop_daemon_btn.setEnabled(True)
+        self.stop_daemon_btn.setText("Stop Daemon")
         self.daemon_status_label.hide()
         self.start_scraping_btn.setEnabled(True)
         self.start_scraping_btn.setText("Start Scraping >>")

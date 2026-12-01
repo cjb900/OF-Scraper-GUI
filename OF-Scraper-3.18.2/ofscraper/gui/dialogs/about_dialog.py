@@ -354,11 +354,10 @@ class AboutDialog(QDialog):
         layout.addLayout(update_btns)
 
         hint = QLabel(
-            "Tip: clicking the version label in the sidebar opens this window. "
-            "Opening it again raises this same window instead of creating another. "
-            "Update checks look for new GUI releases on GitHub (or testing builds, when ticked), "
-            "never a bare OF-Scraper upgrade. "
-            "Text size scales the whole GUI; Reset restores the default."
+            "Tip: the version button in the sidebar opens this window. Update checks "
+            "look for new GUI releases on GitHub (or testing builds, when ticked), never "
+            "a bare OF-Scraper upgrade. Text size scales the whole GUI; Reset restores "
+            "the default."
         )
         hint.setWordWrap(True)
         hint.setProperty("muted", True)
@@ -389,10 +388,26 @@ class AboutDialog(QDialog):
         """Tall enough for the wrapped tip at this width (the window sized
         itself before the text wrapped, so its last line was cut off)."""
         try:
+            # Windows (Segoe UI, scaled fonts) wrapped the tip onto one more
+            # line than Qt's estimate, and the last line was cut off: the tip
+            # gets its estimate plus a spare line
+            hint = getattr(self, "_hint", None)
+            if hint is not None:
+                if not getattr(self, "_hint_fitted", False):
+                    # once, before any minimum is set (the label's estimate
+                    # includes its minimum): measured at the narrowest the
+                    # tip can be, so a later relayout can't need more lines,
+                    # plus a spare line
+                    self._hint_fitted = True
+                    narrow = max(200, min(hint.width(), self.minimumWidth() - 40))
+                    hint.setMinimumHeight(
+                        hint.heightForWidth(narrow) + hint.fontMetrics().lineSpacing()
+                    )
             layout = self.layout()
             if layout is None:
                 return
-            need = layout.totalHeightForWidth(self.width())
+            layout.activate()
+            need = max(layout.totalHeightForWidth(self.width()), layout.minimumSize().height())
             if need > 0 and need > self.height():
                 self.setMinimumHeight(need)
                 self.resize(self.width(), need)

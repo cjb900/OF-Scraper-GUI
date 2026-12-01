@@ -46,13 +46,59 @@ def load_gui_settings() -> dict:
     """Load gui_settings.json and return the contents as a dict.
     Returns an empty dict if the file doesn't exist or can't be parsed."""
     p = _settings_path()
-    if p.exists():
+    # retried: on Windows a read while another process replaces the file can
+    # fail for a moment, and {} handed to a caller that then saves would wipe
+    # every setting
+    for attempt in range(10):
+        if not p.exists():
+            return {}
         try:
             with open(p, "r", encoding="utf-8") as f:
                 return json.load(f)
         except Exception as e:
-            log.warning(f"[GUI] Could not read {_SETTINGS_FILE}: {e}")
+            if attempt == 9:
+                log.warning(f"[GUI] Could not read {_SETTINGS_FILE}: {e}")
+                return {}
+            time.sleep(0.05)
     return {}
+
+
+def _replace(tmp: Path, target: Path) -> None:
+    """os.replace, retried for up to 2 s: on Windows the target can be open
+    in another process (the other tab, antivirus) for a moment."""
+    for attempt in range(20):
+        try:
+            os.replace(tmp, target)
+            return
+        except PermissionError:
+            if attempt == 19:
+                raise
+            time.sleep(0.1)
+
+
+def save_settings_file(path, changes: dict) -> bool:
+    """Merge ``changes`` into another gui_settings.json (``path``), whole
+    file or nothing, as save_gui_settings does."""
+    path = Path(path)
+    try:
+        data = {}
+        if path.exists():
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+            except Exception:
+                return False  # unreadable now: don't replace it with a stub
+            if not isinstance(data, dict):
+                return False
+        data.update(changes)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=4)
+        _replace(tmp, path)
+        return True
+    except Exception as e:
+        log.warning(f"[GUI] Could not save {path}: {e}")
+        return False
 
 
 def save_gui_settings(settings: dict, *, quiet: bool = False) -> bool:
@@ -69,15 +115,7 @@ def save_gui_settings(settings: dict, *, quiet: bool = False) -> bool:
         tmp = p.with_name(f".{p.name}.{os.getpid()}.tmp")
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(settings, f, indent=4)
-        for attempt in range(5):
-            try:
-                os.replace(tmp, p)
-                break
-            except PermissionError:
-                # Windows: the file is open in another process for a moment
-                if attempt == 4:
-                    raise
-                time.sleep(0.05)
+        _replace(tmp, p)
         if not quiet:
             log.debug(f"[GUI] Saved {_SETTINGS_FILE} -> {p}")
         return True

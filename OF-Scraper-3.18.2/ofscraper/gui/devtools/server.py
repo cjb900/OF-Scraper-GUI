@@ -114,10 +114,17 @@ class TestControl(QObject):
         self._server = server
         self._thread = threading.Thread(target=server.serve_forever, name="gui-test-control", daemon=True)
         self._thread.start()
-        log.warning(
-            f"[Developer] test control (MCP) is on: http://{dev_settings.HOST}:{port}/mcp. "
-            "A connected client can use this window."
-        )
+        if self.managed:
+            # this tab's own server, which only the tab window's uses
+            log.info(
+                f"[Developer] test control for this tab is on (port {port}, "
+                "used by the window's test control only)"
+            )
+        else:
+            log.warning(
+                f"[Developer] test control (MCP) is on: http://{dev_settings.HOST}:{port}/mcp. "
+                "A connected client can use this window."
+            )
         self.status_changed.emit(self.state_text())
         return True
 

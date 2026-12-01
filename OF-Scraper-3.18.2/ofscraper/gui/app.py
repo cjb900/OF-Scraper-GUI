@@ -192,6 +192,9 @@ $toast = [Windows.UI.Notifications.ToastNotification]::new($xml)
             ],
             env=env,
             creationflags=subprocess.CREATE_NO_WINDOW,
+            # not this process's stdin: a tab's stdin is its channel to the
+            # tab window (site_context.private_channel)
+            stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.PIPE,
         )

@@ -191,7 +191,7 @@ class StatusStrip(QWidget):
         app_signals.overall_progress_updated.connect(self._on_progress_updated)
         app_signals.theme_changed.connect(self._on_theme_changed)
         app_signals.config_updated.connect(self.refresh_health)
-        app_signals.auth_updated.connect(self.refresh_health)
+        app_signals.auth_updated.connect(self._on_auth_updated)
         app_signals.health_refresh_requested.connect(self.refresh_health)
 
     def apply_theme(self):
@@ -276,6 +276,18 @@ class StatusStrip(QWidget):
             self.elapsed_label.setToolTip(f"Elapsed scrape time: {text}")
         except Exception:
             pass
+
+    @pyqtSlot()
+    def _on_auth_updated(self, *_):
+        # new credentials saved: the last run's login problem no longer says
+        # anything about them (the chip stayed orange until a run finished)
+        try:
+            from ofscraper.gui.utils import health_check
+
+            health_check.clear_login_problem()
+        except Exception:
+            pass
+        self.refresh_health()
 
     @pyqtSlot()
     def refresh_health(self):

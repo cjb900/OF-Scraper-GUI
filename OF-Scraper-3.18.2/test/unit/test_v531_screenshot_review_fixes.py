@@ -323,7 +323,8 @@ def test_settings_are_saved_whole(tmp_path, monkeypatch):
     assert gs.save_gui_settings({"privacy_mode": True, "theme": "dark"})
     assert json.loads(path.read_text()) == {"privacy_mode": True, "theme": "dark"}
     assert [p.name for p in tmp_path.iterdir()] == ["gui_settings.json"]
-    assert "os.replace(tmp, p)" in inspect.getsource(gs)
+    src = inspect.getsource(gs)
+    assert "_replace(tmp, p)" in src and "os.replace(tmp, target)" in src
 
 
 @pytest.mark.parametrize("dark", [True, False])

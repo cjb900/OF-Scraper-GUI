@@ -1090,8 +1090,12 @@ def _on_item_downloaded(ele=None, path=None, **_):
     """ofscraper's item_downloaded event (all three downloaders send it):
     plugins get on_item_downloaded with the media and the saved file's path."""
     try:
+        if not plugin_manager.plugins:
+            return  # nothing to tell (it logged every file, even with no plugins)
         name = getattr(path, "name", None) or str(path)
-        logging.getLogger("shared").info(
+        # debug: file names are often built from the caption, which put
+        # captions in the log panel with Privacy mode on
+        logging.getLogger("shared").debug(
             f"[PluginManager] on_item_downloaded ({len(plugin_manager.plugins)} plugin(s)) -> {name}"
         )
         plugin_manager.dispatch_event("on_item_downloaded", ele, str(path))

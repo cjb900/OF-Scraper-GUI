@@ -37,6 +37,18 @@ def set_verbose(on: bool) -> None:
     _verbose = bool(on)
 
 
+# Rich markup some lines still carry on their way to the panel, e.g.
+# "Successfully resolved target: [bold]{model}[/bold]"
+_RICH_TAG = re.compile(
+    r"\[/?(?:bold|italic|underline|strike|dim|reverse|blink|red|green|blue|yellow|"
+    r"magenta|cyan|white|black|bright_\w+|deep_sky_blue\d*|bold \w+|italic \w+)\]"
+)
+
+
+def _strip_markup(message) -> str:
+    return _RICH_TAG.sub("", str(message or ""))
+
+
 def _show_line(level, message) -> bool:
     if not _verbose and str(level).upper() in ("DEBUG", "TRACE"):
         return False
@@ -82,6 +94,7 @@ class ConsoleLogWidget(QWidget):
     def _append_log(self, level, message):
         if not _show_line(level, message):
             return
+        message = _strip_markup(message)
         try:
             from ofscraper.gui.utils.privacy_mode import redact_log_message
 

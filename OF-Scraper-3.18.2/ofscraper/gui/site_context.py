@@ -56,6 +56,9 @@ CHANNEL_PREFIX = "@@OFSC_GUI "
 ENV_DEVTOOLS = "OFSC_GUI_DEVTOOLS"
 # the tab window's process id: a site whose channel ends checks it is gone
 ENV_HOST_PID = "OFSC_GUI_HOST_PID"
+# a file the tab window creates to ask the site to close, for a site whose
+# stdin channel has ended (it can't read "quit" any more)
+ENV_QUIT_FILE = "OFSC_GUI_QUIT_FILE"
 
 # GUI settings copied into a new site's gui_settings.json from the OnlyFans one
 SHARED_GUI_SETTINGS = ("theme", "gui_font_size", "help_font_size", "privacy_mode")
@@ -541,13 +544,22 @@ def standalone_environment(env=None) -> dict:
     """``env`` (default: this process's) without the tab-child variables, for a
     program that must start its own GUI window, not an embedded tab."""
     env = dict(os.environ if env is None else env)
-    for name in (ENV_CHILD, ENV_EMBED, ENV_DEVTOOLS, ENV_HOST_PID):
+    for name in (ENV_CHILD, ENV_EMBED, ENV_DEVTOOLS, ENV_HOST_PID, ENV_QUIT_FILE):
         env.pop(name, None)
     return env
 
 
-def child_environment(embed: bool) -> dict:
+def quit_file_for(site: str) -> pathlib.Path:
+    """The file the tab window creates to ask ``site``'s process to close."""
+    import tempfile
+
+    return pathlib.Path(tempfile.gettempdir()) / f"ofscraper-gui-{os.getpid()}-{site}.quit"
+
+
+def child_environment(embed: bool, site: str | None = None) -> dict:
     env = dict(os.environ)
+    if site:
+        env[ENV_QUIT_FILE] = str(quit_file_for(site))
     env[ENV_CHILD] = "1"
     env[ENV_EMBED] = "1" if embed else "0"
     env[ENV_HOST_PID] = str(os.getpid())
@@ -943,8 +955,16 @@ def install_child_channel(app, window) -> None:
             )
             import time as _time
 
+            quit_file = os.environ.get(ENV_QUIT_FILE)
             while True:
-                _time.sleep(2.0)
+                _time.sleep(1.0)
+                if quit_file and os.path.exists(quit_file):
+                    log.info("[GUI] the tab window asked this tab to close (quit file)")
+                    try:
+                        os.remove(quit_file)
+                    except OSError:
+                        pass
+                    break
                 if host_alive() is False:
                     log.info("[GUI] the tab window has gone; closing this tab")
                     break

@@ -51,27 +51,61 @@ def set_privacy_mode(enabled: bool, *, persist: bool = True, emit: bool = True) 
     log.info(f"[GUI] Privacy / demo mode {'On' if enabled else 'Off'}")
 
 
-def load_privacy_mode_from_settings() -> bool:
-    """Load preference from gui_settings.json into module state (no emit)."""
-    global _enabled
+def _shared_settings_path():
+    """The OnlyFans gui_settings.json: Privacy mode is one setting for both
+    tabs, kept there too (the Fansly tab came back from a restart with it
+    off while the OnlyFans tab kept it on)."""
     try:
-        from ofscraper.gui.utils.gui_settings import load_gui_settings
+        from ofscraper.gui import site_context
 
-        _enabled = bool(load_gui_settings().get("privacy_mode", False))
+        return site_context.default_config_home() / "gui_settings.json"
     except Exception:
-        _enabled = False
+        return None
+
+
+def load_privacy_mode_from_settings() -> bool:
+    """Load preference from gui_settings.json into module state (no emit):
+    the shared value (see _shared_settings_path) when there is one."""
+    global _enabled
+    value = None
+    try:
+        import json
+
+        path = _shared_settings_path()
+        if path is not None and path.exists():
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(data, dict) and "privacy_mode" in data:
+                value = bool(data["privacy_mode"])
+    except Exception:
+        value = None
+    if value is None:
+        try:
+            from ofscraper.gui.utils.gui_settings import load_gui_settings
+
+            value = bool(load_gui_settings().get("privacy_mode", False))
+        except Exception:
+            value = False
+    _enabled = value
     return _enabled
 
 
 def _persist(enabled: bool) -> None:
     try:
-        from ofscraper.gui.utils.gui_settings import load_gui_settings, save_gui_settings
+        from ofscraper.gui.utils.gui_settings import (
+            _settings_path,
+            load_gui_settings,
+            save_gui_settings,
+            save_settings_file,
+        )
 
         s = load_gui_settings()
         s["privacy_mode"] = bool(enabled)
         save_gui_settings(s)
+        shared = _shared_settings_path()
+        if shared is not None and shared != _settings_path():
+            save_settings_file(shared, {"privacy_mode": bool(enabled)})
     except Exception as e:
-        log.debug(f"[GUI] Could not persist privacy_mode: {e}")
+        log.warning(f"[GUI] Could not save Privacy mode: {e}")
 
 
 def is_privacy_placeholder(text: Optional[str]) -> bool:

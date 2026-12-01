@@ -336,7 +336,8 @@ def install_crash_diagnostics() -> None:
                 log.info(f"[GUI crash diag] hang dumps every {seconds:g}s ({HANG_DUMP_ENV})")
             except Exception:
                 pass
-        log.info(f"[GUI crash diag] faulthandler → {fault_path}")
+        # debug: on the console at every start it read like a crash
+        log.debug(f"[GUI crash diag] faulthandler → {fault_path}")
     except Exception as e:
         log.warning(f"[GUI crash diag] Could not enable faulthandler: {e}")
 
@@ -428,7 +429,7 @@ def install_crash_diagnostics() -> None:
                 pass
 
         qInstallMessageHandler(_qt_msg_handler)
-        log.info("[GUI crash diag] Qt message handler installed")
+        log.debug("[GUI crash diag] Qt message handler installed")
     except Exception as e:
         log.debug(f"[GUI crash diag] Qt message handler skipped: {e}")
 

@@ -317,7 +317,11 @@ def _define_classes():
                 config=self.host.onlyfans_config,
             )
             proc = QProcess(self)
-            env = site_context.child_environment(self.embed)
+            env = site_context.child_environment(self.embed, self.site)
+            try:
+                site_context.quit_file_for(self.site).unlink(missing_ok=True)
+            except OSError:
+                pass
             from ofscraper.gui.utils import devtools_loader
 
             env.update(devtools_loader.site_environment(self.host, self.site))
@@ -346,6 +350,12 @@ def _define_classes():
                 try:
                     self.process.write(b"quit\n")
                 except Exception:
+                    pass
+                # and a file, for a site whose stdin channel has ended
+                # (site_context._read_stdin watches for it then)
+                try:
+                    site_context.quit_file_for(self.site).touch()
+                except OSError:
                     pass
 
         def kill(self):
@@ -458,6 +468,10 @@ def _define_classes():
             )
             self.busy = False
             self.ready = False
+            try:
+                site_context.quit_file_for(self.site).unlink(missing_ok=True)
+            except OSError:
+                pass
             if self.container is not None:
                 self.stack.removeWidget(self.container)
                 self.container.deleteLater()

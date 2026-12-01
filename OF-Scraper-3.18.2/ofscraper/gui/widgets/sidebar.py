@@ -891,6 +891,10 @@ class FilterSidebar(QWidget):
         unticked |= getattr(self, "_resp_pending_unticked", set())
         for cb in self.resp_checks.values():
             self._resp_grid.removeWidget(cb)
+            # hidden now: deleteLater waits for the event loop, and a dialog
+            # opened meanwhile (the Review dialog) left the old boxes drawn
+            # over the new ones
+            cb.hide()
             cb.deleteLater()
         self.resp_checks = {}
         self._resp_empty.setVisible(not names)

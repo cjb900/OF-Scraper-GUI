@@ -387,6 +387,13 @@ class FanslyAuthPage(QWidget):
     def _on_test_ok(self, me):
         self.save_btn.setEnabled(True)
         name = (me or {}).get("username") if isinstance(me, dict) else None
+        if name:
+            try:
+                from ofscraper.gui.utils.privacy_mode import mask_username
+
+                name = mask_username(name)  # the account's name, hidden in Privacy mode
+            except Exception:
+                pass
         self._set_status(f"Signed in to Fansly as {name}." if name else "Fansly accepted the token.")
         self._worker = None
 

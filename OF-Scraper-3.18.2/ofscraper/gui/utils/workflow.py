@@ -634,7 +634,11 @@ class _GUILogHandler(logging.Handler):
             # Map custom TRACEBACK_ level (DEBUG+1 = 11) to ERROR for display.
             # These are real exception tracebacks caught by ofscraper's log.traceback_().
             if record.levelno == logging.DEBUG + 1:
-                level = "ERROR"
+                # shown with Verbose Log only (console_log): an expected error
+                # such as "Couldn't check the auth" (offline) filled the panel
+                # with httpx / aiohttp tracebacks; the error itself is logged
+                # on its own line, and the log file keeps the traceback
+                level = "TRACE"
             # Upstream ofscraper uses log.error() for high-visibility informational
             # output (version notices, download summaries, etc.) — not actual errors.
             # Downgrade those to WARNING so they don't appear in red.
@@ -1409,7 +1413,36 @@ def _query_post_info(cur):
     return post_info
 
 
-def _load_models_from_db(selected_models, date_range=None, media_ids=None, stats_only=False, per_model_from_dates=None, append=False):
+# the database's api_type values an Areas page area can show; Purchased,
+# Labels and Fansly's walls are saved as the posts / messages they come from
+_AREA_API_TYPES = {
+    "profile": {"profile"},
+    "timeline": {"timeline"},
+    "pinned": {"pinned"},
+    "archived": {"archived"},
+    "highlights": {"highlights"},
+    "stories": {"stories"},
+    "streams": {"streams"},
+    "messages": {"messages"},
+    "purchased": {"messages", "timeline", "paid", "purchased"},
+    "labels": {"timeline", "labels"},
+    "walls": {"timeline", "walls", "labels"},
+}
+
+
+def _api_types_for_areas(areas):
+    """The api_type values (lower case) the chosen areas can show, or None
+    for no filter (no areas, or one this doesn't know)."""
+    allowed = set()
+    for area in areas or []:
+        types = _AREA_API_TYPES.get(str(area).strip().lower())
+        if types is None:
+            return None
+        allowed |= types
+    return allowed or None
+
+
+def _load_models_from_db(selected_models, date_range=None, media_ids=None, stats_only=False, per_model_from_dates=None, append=False, areas=None):
     """Query the DB for all media records of each selected model and emit
     them to the GUI table.  Runs synchronously (called from the scraper
     background thread after the pipeline finishes).
@@ -1591,6 +1624,18 @@ def _load_models_from_db(selected_models, date_range=None, media_ids=None, stats
                 data = [r for r in data if r.get("media_id") in media_ids]
                 log.debug(
                     f"[DB Load] media_id filter: kept {len(data)} of {_before} records for {username}"
+                )
+            # Only the areas this run scraped: a Timeline-only run listed the
+            # creator's Messages rows from the database too
+            _area_types = _api_types_for_areas(areas)
+            if _area_types and not stats_only:
+                _before = len(data)
+                data = [
+                    r for r in data
+                    if str(r.get("api_type") or "").strip().lower() in _area_types
+                ]
+                log.debug(
+                    f"[DB Load] area filter {sorted(_area_types)}: kept {len(data)} of {_before} records for {username}"
                 )
 
             # Determine per-model date bounds.
@@ -4234,6 +4279,18 @@ class GUIWorkflow:
                     app_signals.log_message.emit(
                         "INFO", "Skipping DB table replacement because live rows were already emitted for this run..."
                     )
+                elif self._last_run_failed and not self._live_rows_emitted:
+                    # the run stopped before scraping (login check, a dry run
+                    # refused for PostgreSQL): the database rows shown then
+                    # were older ones, not this run's
+                    app_signals.log_message.emit(
+                        "INFO", "The run stopped before scraping; the table isn't filled from the database"
+                    )
+                    _db_stats = _load_models_from_db(
+                        self._selected_models,
+                        date_range={} if self._scrape_paid else (self._date_range or {}),
+                        stats_only=True,
+                    )
                 else:
                     log.debug(f"[DIAG] Calling _load_models_from_db for {[m.name for m in self._selected_models]}, date_range={self._date_range}")
                     app_signals.log_message.emit(
@@ -4269,6 +4326,15 @@ class GUIWorkflow:
                                 or self._selected_actions == {"manual_url"}
                             )
                             else getattr(self, "_db_prerun_mtimes", {})
+                        ),
+                        areas=(
+                            None
+                            if (
+                                self._scrape_paid
+                                or self._selected_actions == {"manual_url"}
+                                or bool(self._selected_actions & self._CHECK_MODES)
+                            )
+                            else list(self._selected_areas or [])
                         ),
                     )
                     log.debug(f"[DIAG] _load_models_from_db returned stats: {_db_stats}")
