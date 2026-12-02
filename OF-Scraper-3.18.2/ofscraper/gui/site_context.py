@@ -59,6 +59,12 @@ ENV_HOST_PID = "OFSC_GUI_HOST_PID"
 # a file the tab window creates to ask the site to close, for a site whose
 # stdin channel has ended (it can't read "quit" any more)
 ENV_QUIT_FILE = "OFSC_GUI_QUIT_FILE"
+# the private channel: a local server (a named pipe on Windows) the tab window
+# opens for each site. The window's messages go over it once the site has
+# connected; stdin is the fallback. On one Windows PC the OnlyFans tab's stdin
+# ended seconds after every start (v532-v537, cause unknown), so the tab
+# stopped hearing the window (Privacy / theme / test control changes)
+ENV_LOCAL_CHANNEL = "OFSC_GUI_LOCAL_CHANNEL"
 
 # GUI settings copied into a new site's gui_settings.json from the OnlyFans one
 SHARED_GUI_SETTINGS = ("theme", "gui_font_size", "help_font_size", "privacy_mode")
@@ -544,9 +550,16 @@ def standalone_environment(env=None) -> dict:
     """``env`` (default: this process's) without the tab-child variables, for a
     program that must start its own GUI window, not an embedded tab."""
     env = dict(os.environ if env is None else env)
-    for name in (ENV_CHILD, ENV_EMBED, ENV_DEVTOOLS, ENV_HOST_PID, ENV_QUIT_FILE):
+    for name in (ENV_CHILD, ENV_EMBED, ENV_DEVTOOLS, ENV_HOST_PID, ENV_QUIT_FILE, ENV_LOCAL_CHANNEL):
         env.pop(name, None)
     return env
+
+
+def local_channel_name(site: str) -> str:
+    """A name for ``site``'s private channel, new for each start."""
+    import secrets
+
+    return f"ofscraper-gui-{os.getpid()}-{site}-{secrets.token_hex(4)}"
 
 
 def quit_file_for(site: str) -> pathlib.Path:
@@ -901,6 +914,53 @@ def install_focus_on_click(app, window) -> None:
     app.installEventFilter(app._ofs_focus_on_click)
 
 
+def local_connected(sock) -> bool:
+    try:
+        from PyQt6.QtNetwork import QLocalSocket
+
+        return sock is not None and sock.state() == QLocalSocket.LocalSocketState.ConnectedState
+    except Exception:
+        return False
+
+
+def _connect_local_channel(app, handle_line):
+    """Connect to the private channel the tab window opened for this site
+    (ENV_LOCAL_CHANNEL); its lines go to ``handle_line`` on the GUI thread.
+    None when there is none (an older window, or it couldn't open one)."""
+    name = os.environ.get(ENV_LOCAL_CHANNEL)
+    if not name:
+        return None
+    try:
+        from PyQt6.QtNetwork import QLocalSocket
+
+        sock = QLocalSocket(app)
+        app._ofs_local_channel = sock  # keep it alive
+        buffer = bytearray()
+
+        def _read():
+            buffer.extend(bytes(sock.readAll()))
+            while b"\n" in buffer:
+                i = buffer.index(b"\n")
+                line = bytes(buffer[:i]).decode("utf-8", "replace")
+                del buffer[: i + 1]
+                if handle_line(line):
+                    return
+
+        sock.readyRead.connect(_read)
+        sock.disconnected.connect(
+            lambda: log.debug("[GUI] the private channel to the tab window closed")
+        )
+        sock.connectToServer(name)
+        if not sock.waitForConnected(3000):
+            log.warning(f"[GUI] no private channel to the tab window ({sock.errorString()}); using stdin")
+            return sock
+        log.debug("[GUI] private channel to the tab window connected")
+        return sock
+    except Exception as e:
+        log.warning(f"[GUI] no private channel to the tab window ({e}); using stdin")
+        return None
+
+
 def install_child_channel(app, window) -> None:
     """In a child process: report the window, busy/idle and notices to the tab
     window, and quit cleanly when it sends "quit" on stdin."""
@@ -929,6 +989,19 @@ def install_child_channel(app, window) -> None:
 
     bridge.quit_requested.connect(_quit)
 
+    def _handle_line(line: str) -> bool:
+        """One message from the tab window; True for "quit"."""
+        kind, _, data = line.strip().partition(" ")
+        if kind == "quit":
+            log.info("[GUI] the tab window asked this tab to close")
+            bridge.quit_requested.emit()
+            return True
+        if kind:
+            bridge.message.emit(kind, decode_payload(data) if data else None)
+        return False
+
+    local = _connect_local_channel(app, _handle_line)
+
     channel = private_channel()
 
     def _read_stdin():
@@ -937,13 +1010,8 @@ def install_child_channel(app, window) -> None:
             return
         try:
             for line in channel:
-                kind, _, data = line.strip().partition(" ")
-                if kind == "quit":
-                    log.info("[GUI] the tab window asked this tab to close")
-                    bridge.quit_requested.emit()
+                if _handle_line(line):
                     return
-                if kind:
-                    bridge.message.emit(kind, decode_payload(data) if data else None)
         except Exception as e:
             log.warning(f"[GUI] reading the tab window's channel failed: {e}")
         else:
@@ -959,11 +1027,18 @@ def install_child_channel(app, window) -> None:
                 _cd.breadcrumb("channel_lost", _channel_end_details())
             except Exception:
                 pass
-            log.warning(
-                "[GUI] the channel to the tab window ended while the window is still "
-                "running; this tab stays open and closes when the window does "
-                f"({_channel_end_details()})"
-            )
+            if local_connected(local):
+                # the private channel carries the window's messages: nothing lost
+                log.info(
+                    "[GUI] stdin from the tab window ended; its messages come over "
+                    f"the private channel ({_channel_end_details()})"
+                )
+            else:
+                log.warning(
+                    "[GUI] the channel to the tab window ended while the window is still "
+                    "running; this tab stays open and closes when the window does "
+                    f"({_channel_end_details()})"
+                )
             import time as _time
 
             quit_file = os.environ.get(ENV_QUIT_FILE)

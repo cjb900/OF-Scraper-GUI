@@ -100,7 +100,7 @@ def test_partial_matches_are_left_alone(privacy, loaded_subs):
 
 
 def test_new_subscriptions_are_picked_up(privacy, loaded_subs):
-    assert "{model}" in pm.redact_log_message("for realname")
+    assert "[Hidden for Privacy]" in pm.redact_log_message("for realname")
     loaded_subs["latecomer"] = SimpleNamespace(id=99999999)
     out = pm.redact_log_message("for latecomer 99999999")
     assert "latecomer" not in out and "99999999" not in out

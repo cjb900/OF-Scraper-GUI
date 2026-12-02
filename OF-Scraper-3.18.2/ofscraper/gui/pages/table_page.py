@@ -2175,6 +2175,12 @@ class TablePage(QWidget):
             self._restore_saved_area_settings()
 
         self._reset_scrape_controls()
+        # the footer kept the last run's Failed (or Complete) badge and time
+        # while the next job was set up, as if that one had failed
+        try:
+            self.status_strip.set_phase("ready")
+        except Exception:
+            pass
         self._navigate_to_action_page()
 
     @pyqtSlot(int)

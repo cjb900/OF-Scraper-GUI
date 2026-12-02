@@ -159,6 +159,10 @@ def test_window_passes_changes_to_the_other_running_tab(qapp):
         def running(self):
             return self._running
 
+        def send(self, data):  # as SiteTab.send (v538)
+            self.process.write(data)
+            return True
+
     of, fa, other = Tab("OnlyFans"), Tab("Fansly"), Tab("Stopped", running=False)
 
     class Host:

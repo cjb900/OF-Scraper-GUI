@@ -234,6 +234,7 @@ class HelpPage(QWidget):
         self.page_list.setMinimumWidth(130)
         for repo_path, title in help_docs.DOC_PAGES:
             item = QListWidgetItem(title)
+            item.setFlags(Qt.ItemFlag.ItemIsSelectable | Qt.ItemFlag.ItemIsEnabled)
             item.setData(Qt.ItemDataRole.UserRole, repo_path)
             item.setToolTip(repo_path)
             self.page_list.addItem(item)

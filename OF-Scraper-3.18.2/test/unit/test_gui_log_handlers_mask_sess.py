@@ -208,12 +208,12 @@ def test_model_id_inside_sess_does_not_split_it(loaded_model, privacy):
     privacy(True)
     out = pm.redact_log_message(DICT_LINE)
     assert "{sess}" in out
-    assert "{model_id}" not in out
+    assert "[Hidden for Privacy]" not in out
     for part in SESS.split(str(MODEL_ID)):
         assert part not in out
     # model ids elsewhere in the line are still hidden
-    assert pm.redact_log_message(f"user {MODEL_ID}") == "user {model_id}"
-    assert pm.redact_log_message(f"/.data/{MODEL_ID}/user_data.db") == "/.data/{model_id}/user_data.db"
+    assert pm.redact_log_message(f"user {MODEL_ID}") == "user [Hidden for Privacy]"
+    assert pm.redact_log_message(f"/.data/{MODEL_ID}/user_data.db") == "/.data/[Hidden for Privacy]/user_data.db"
 
 
 CREATOR_LINES = [
@@ -234,7 +234,7 @@ def test_home_folder_name_inside_a_creator_name_doesnt_expose_it(
     monkeypatch.setattr(sensitive.paths, "get_username", lambda: "pi")
     privacy(True)
     out = pm.redact_log_message(line.format(name=name))
-    assert "{model}" in out
+    assert "[Hidden for Privacy]" in out
     assert "{home_directory}" not in out
     for piece in name.split("pi"):
         if len(piece) >= 3:
@@ -249,7 +249,7 @@ def test_creator_name_holding_the_users_id_doesnt_expose_it(monkeypatch, privacy
     sensitive.add_sensitive_pattern(123456789, "userid")
     privacy(True)
     out = pm.redact_log_message(line.format(name=name))
-    assert "{model}" in out
+    assert "[Hidden for Privacy]" in out
     assert "creator" not in out
     assert "userid" not in out
 
@@ -258,5 +258,5 @@ def test_handle_made_of_a_letter_and_the_model_id_is_still_hidden(monkeypatch, p
     # the id rule no longer matches next to a letter; the name rule covers it
     load_models(monkeypatch, {"u1234567": SimpleNamespace(id=1234567)})
     privacy(True)
-    assert pm.redact_log_message("Downloading from u1234567") == "Downloading from {model}"
-    assert pm.redact_log_message("model id 1234567 done") == "model id {model_id} done"
+    assert pm.redact_log_message("Downloading from u1234567") == "Downloading from [Hidden for Privacy]"
+    assert pm.redact_log_message("model id 1234567 done") == "model id [Hidden for Privacy] done"

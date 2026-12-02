@@ -201,6 +201,15 @@ def _grab_without_devtools(target, window):
             layout.activate()
 
 
+def _has_checkbox(item) -> bool:
+    """A list item that shows a checkbox (Select Models). Every QListWidgetItem
+    is "user checkable" by default, so the flag alone made `select` tick the
+    Help page's page list."""
+    return bool(item.flags() & Qt.ItemFlag.ItemIsUserCheckable) and (
+        item.data(Qt.ItemDataRole.CheckStateRole) is not None
+    )
+
+
 class GuiTools:
     def __init__(self, window, settings_getter):
         self.window = window
@@ -414,7 +423,7 @@ class GuiTools:
                 if item.isHidden():  # left out by a search box
                     continue
                 entry = {"row": i, "text": item.text()}
-                if item.flags() & Qt.ItemFlag.ItemIsUserCheckable:
+                if _has_checkbox(item):
                     entry["checked"] = item.checkState() == Qt.CheckState.Checked
                 items.append(entry)
             return {"items": items}
@@ -592,7 +601,7 @@ class GuiTools:
                 item = w.item(i)
                 if item.isHidden() or option_l not in item.text().lower():
                     continue
-                if item.flags() & Qt.ItemFlag.ItemIsUserCheckable:
+                if _has_checkbox(item):
                     # a list of checkboxes (Select Models): choosing ticks it
                     def tick(i=i, item=item):
                         w.setCurrentRow(i)

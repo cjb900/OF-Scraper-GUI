@@ -167,6 +167,11 @@ _DETAILS = re.compile(
 )
 _ALERT = re.compile(r"^>\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*$", re.IGNORECASE)
 _FENCE = re.compile(r"^\s*(```|~~~)")
+# not indented: an indented one sits inside a <p align="center"> or a <td>
+_LOOSE_IMG = re.compile(r"^<img\b[^>]*>\s*$", re.IGNORECASE)
+# GitHub Actions status badges use SVG that Qt draws as an empty red box:
+# their description is shown instead
+_ACTIONS_BADGE = re.compile(r"/actions/workflows/[^\s\"']+/badge\.svg", re.IGNORECASE)
 
 ALERT_LOOK = {
     "NOTE": ("ℹ️ Note", "blue"),
@@ -205,6 +210,13 @@ def _preprocess(md: str, expanded: set[int]) -> tuple[str, int]:
             else:
                 out.append(f'<p><a name="{html.escape(m.group(1))}">&#8203;</a></p>')
                 out.append("")
+            i += 1
+            continue
+        if _LOOSE_IMG.match(line):
+            # a picture on a line of its own: Qt's renderer joins a loose one
+            # to the paragraph before it, which put an opened Screenshot's
+            # picture above its "▾ Screenshot" line
+            out.append(f"<p>{line.strip()}</p>")
             i += 1
             continue
         am = _ALERT.match(line)
@@ -282,6 +294,9 @@ def _image_html(attr_text: str, current: str, base_width: int, state: ImageState
         return f"<img{attr_text}>"
     alt = a.get("alt", "") or "picture"
     url = image_source(a.get("src", ""), current)
+    if _ACTIONS_BADGE.search(url or ""):
+        return f'<span class="imgnote">{html.escape(html.unescape(alt), quote=False)}</span>'
+
     st = state(url) if url else ("failed", "", None)
     if st[0] != "ready":
         if st[0] == "pending":

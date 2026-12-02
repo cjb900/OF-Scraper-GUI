@@ -293,7 +293,7 @@ class WindowTestControl(TestControl):
         for site, tab in self.window.site_tabs.items():
             if tab.running():
                 try:
-                    tab.process.write(site_context.child_message("devtools", self.site_values(site)))
+                    tab.send(site_context.child_message("devtools", self.site_values(site)))
                 except Exception as e:
                     log.warning(f"[Developer] couldn't pass test control settings to {site}: {e}")
 

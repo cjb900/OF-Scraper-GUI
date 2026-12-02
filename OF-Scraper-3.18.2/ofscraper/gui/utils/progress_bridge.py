@@ -208,6 +208,16 @@ def log_to_gui(level, message):
         pass
 
 
+def panel_level(record) -> str:
+    """The level the log panel files a record under. OF-Scraper's caught
+    exception tracebacks (log.traceback_, level DEBUG + 1, named TRACEBACK_)
+    go in as TRACE, which the panel shows with Verbose Log only: an offline
+    "Couldn't check the auth" filled it with httpx tracebacks (v533 bug 7)."""
+    if record.levelno == logging.DEBUG + 1 or record.levelname == "TRACEBACK_":
+        return "TRACE"
+    return record.levelname
+
+
 class GUILogHandler(logging.Handler):
     """Logging handler that forwards records to the GUI console widget."""
 
@@ -225,7 +235,7 @@ class GUILogHandler(logging.Handler):
             except Exception:
                 pass
             msg = self.format(record)
-            app_signals.log_message.emit(record.levelname, msg)
+            app_signals.log_message.emit(panel_level(record), msg)
         except RuntimeError:
             # AppSignals C++ peer gone (app shutting down / pre-QApp import).
             pass

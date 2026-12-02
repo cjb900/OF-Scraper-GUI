@@ -280,6 +280,10 @@ def _define_classes():
             self.container = None
             self._win_id = 0
             self._buffer = b""
+            # the private channel to the site (see site_context.LOCAL_CHANNEL):
+            # a local server per start, the site's connection once it's made
+            self._server = None
+            self._channel = None
 
             self.stack = QStackedWidget(self)
             layout = QVBoxLayout(self)
@@ -325,6 +329,7 @@ def _define_classes():
             from ofscraper.gui.utils import devtools_loader
 
             env.update(devtools_loader.site_environment(self.host, self.site))
+            self._open_channel(env)
             from PyQt6.QtCore import QProcessEnvironment
 
             penv = QProcessEnvironment()
@@ -345,10 +350,83 @@ def _define_classes():
             self._child_pid = int(proc.processId() or 0)
             _host_breadcrumb("child_start", f"site={self.site} pid={self._child_pid}")
 
+        # --- the private channel ----------------------------------------------------
+
+        def _open_channel(self, env):
+            """A local server only this site connects to (its name goes in the
+            site's environment). Messages to the site go over it once the site
+            has connected; stdin stays as the fallback."""
+            self._close_channel()
+            try:
+                from PyQt6.QtNetwork import QLocalServer
+
+                name = site_context.local_channel_name(self.site)
+                QLocalServer.removeServer(name)
+                server = QLocalServer(self)
+                server.setSocketOptions(QLocalServer.SocketOption.UserAccessOption)
+                if not server.listen(name):
+                    log.debug(f"[GUI] {self.label}: no private channel ({server.errorString()})")
+                    return
+                server.newConnection.connect(self._channel_connected)
+                self._server = server
+                env[site_context.ENV_LOCAL_CHANNEL] = name
+            except Exception as e:
+                log.debug(f"[GUI] {self.label}: no private channel ({e})")
+
+        def _channel_connected(self):
+            server = self._server
+            if server is None:
+                return
+            while server.hasPendingConnections():
+                sock = server.nextPendingConnection()
+                if self._channel is not None:
+                    self._channel.abort()
+                self._channel = sock
+                sock.readyRead.connect(sock.readAll)  # the site doesn't talk on it
+                sock.disconnected.connect(lambda s=sock: self._channel_lost(s))
+                log.debug(f"[GUI] {self.label}: private channel connected")
+
+        def _channel_lost(self, sock):
+            if self._channel is sock:
+                self._channel = None
+                log.debug(f"[GUI] {self.label}: private channel closed")
+
+        def _close_channel(self):
+            if self._channel is not None:
+                try:
+                    self._channel.abort()
+                except Exception:
+                    pass
+                self._channel = None
+            if self._server is not None:
+                try:
+                    self._server.close()
+                except Exception:
+                    pass
+                self._server = None
+
+        def send(self, data: bytes) -> bool:
+            """A message to the site: over the private channel when it's
+            connected, else on its stdin."""
+            if not self.running():
+                return False
+            sock = self._channel
+            try:
+                from PyQt6.QtNetwork import QLocalSocket
+
+                if sock is not None and sock.state() == QLocalSocket.LocalSocketState.ConnectedState:
+                    sock.write(data)
+                    sock.flush()
+                    return True
+            except Exception as e:
+                log.debug(f"[GUI] {self.label}: private channel write failed ({e})")
+            self.process.write(data)
+            return True
+
         def request_quit(self):
             if self.running():
                 try:
-                    self.process.write(b"quit\n")
+                    self.send(b"quit\n")
                 except Exception:
                     pass
                 # and a file, for a site whose stdin channel has ended
@@ -472,6 +550,7 @@ def _define_classes():
             )
             self.busy = False
             self.ready = False
+            self._close_channel()
             try:
                 site_context.quit_file_for(self.site).unlink(missing_ok=True)
             except OSError:
@@ -587,7 +666,7 @@ def _define_classes():
                 if tab is source or not tab.running():
                     continue
                 try:
-                    tab.process.write(site_context.child_message("shared_setting", payload))
+                    tab.send(site_context.child_message("shared_setting", payload))
                 except Exception as e:
                     log.debug(f"[GUI] could not pass {payload.get('key')} to {tab.label}: {e}")
 

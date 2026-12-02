@@ -50,7 +50,7 @@ def _strip_markup(message) -> str:
 
 
 def _show_line(level, message) -> bool:
-    if not _verbose and str(level).upper() in ("DEBUG", "TRACE"):
+    if not _verbose and str(level).upper() in ("DEBUG", "TRACE", "TRACEBACK_"):
         return False
     # "12:00:01 [WARNING]" with nothing after it (a blank line ofscraper logs)
     return not _EMPTY_LINE.match(str(message or ""))

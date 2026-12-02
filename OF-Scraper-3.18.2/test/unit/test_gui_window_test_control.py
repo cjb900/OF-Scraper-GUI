@@ -56,6 +56,10 @@ class FakeTab(QtWidgets.QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(self.container)
 
+    def send(self, data):  # as SiteTab.send (v538): the stdin fallback here
+        self.process.write(data)
+        return True
+
     def running(self):
         return self.started
 

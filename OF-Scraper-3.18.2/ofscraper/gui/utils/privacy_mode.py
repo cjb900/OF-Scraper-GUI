@@ -314,9 +314,11 @@ def redact_known_models(message: str) -> str:
     try:
         name_re, id_re = _known_model_patterns()
         if name_re is not None:
-            message = name_re.sub("{model}", message)
+            # the same words as everywhere else in Privacy mode: "{model}"
+            # read like a template the log forgot to fill in
+            message = name_re.sub(PRIVACY_PLACEHOLDER, message)
         if id_re is not None:
-            message = id_re.sub("{model_id}", message)
+            message = id_re.sub(PRIVACY_PLACEHOLDER, message)
     except Exception:
         pass
     return message
