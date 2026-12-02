@@ -27,6 +27,30 @@ PATCH_FILE = os.path.join(os.path.dirname(__file__), "patch_ofscraper_3.18.2_gui
 ROOT_PATCH_FILE = os.path.join(os.path.dirname(__file__), "..", "patch_ofscraper_3.18.2_gui.py")
 SRC_DIR = os.path.join(os.path.dirname(__file__), "ofscraper")  # OF-Scraper-3.18.2/ofscraper
 
+# The Help / README page shows the repository docs: refresh the bundled copies
+# (ofscraper/gui/help/docs/) from ../README.md and ../docs/ before zipping.
+REPO_DIR = os.path.join(os.path.dirname(__file__), "..")
+HELP_DOCS_DIR = os.path.join(SRC_DIR, "gui", "help", "docs")
+HELP_DOCS = [
+    "README.md",
+    "docs/install.md",
+    "docs/gui-guide.md",
+    "docs/gui-reference.md",
+    "docs/docker.md",
+    "docs/postgresql.md",
+    "docs/plugins.md",
+    "docs/versions.md",
+    "docs/troubleshooting.md",
+    "docs/testing-tools.md",
+]
+if os.path.isfile(os.path.join(REPO_DIR, "docs", "gui-guide.md")):
+    os.makedirs(HELP_DOCS_DIR, exist_ok=True)
+    for _doc in HELP_DOCS:
+        shutil.copyfile(os.path.join(REPO_DIR, _doc), os.path.join(HELP_DOCS_DIR, os.path.basename(_doc)))
+    print(f"Help docs refreshed from the repository ({len(HELP_DOCS)} files)")
+else:
+    print("Repository docs not found: keeping the bundled Help docs as they are")
+
 # Read the patch file as text
 with open(PATCH_FILE, "r", encoding="utf-8") as f:
     patch_text = f.read()

@@ -1,190 +1,38 @@
-import logging
-import html
-import re
-from pathlib import Path
+"""Help / README: the GitHub docs (README + docs/*.md) inside the GUI.
 
-from PyQt6.QtCore import Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QFont, QDesktopServices, QTextDocument
+The text is the patch's bundled copy of the repository docs, rendered by
+``ofscraper.gui.utils.help_docs``; pictures come from GitHub and are cached.
+The ? buttons around the GUI open the GUI reference page at their option.
+"""
+
+import logging
+
+from PyQt6.QtCore import QPoint, Qt, QTimer, QUrl, pyqtSignal
+from PyQt6.QtGui import QDesktopServices, QKeySequence, QShortcut, QTextDocument
 from PyQt6.QtWidgets import (
+    QApplication,
     QComboBox,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
     QMessageBox,
     QPushButton,
+    QSplitter,
     QTextBrowser,
     QVBoxLayout,
     QWidget,
 )
-from PyQt6.QtCore import QUrl
 
 from ofscraper.gui.signals import app_signals
-from ofscraper.gui.utils.ui_scale import apply_font, style_page_title
+from ofscraper.gui.utils import help_docs
+from ofscraper.gui.utils.ui_scale import style_page_title
 from ofscraper.gui.styles import c
 
 log = logging.getLogger("shared")
 
 DISCORD_HELP_URL = "https://discord.gg/wN7uxEVHRK"
-
-_RE_LINK = re.compile(r"\[([^\]]+)\]\(([^)]+)\)")
-_RE_BOLD = re.compile(r"\*\*(.+?)\*\*")
-_RE_CODE = re.compile(r"`([^`]+)`")
-
-
-def _inline_to_html(text: str) -> str:
-    """Convert a small subset of inline markdown to HTML safely."""
-    if text is None:
-        return ""
-    t = html.escape(str(text), quote=False)
-    # links first so link text can contain bold/code after escaping
-    t = _RE_LINK.sub(r'<a href="\2">\1</a>', t)
-    t = _RE_BOLD.sub(r"<b>\1</b>", t)
-    t = _RE_CODE.sub(r"<code>\1</code>", t)
-    return t
-
-
-def _help_md_to_html(md: str, font_size_px: int = 13) -> str:
-    """Convert our help markdown into HTML with reliable anchors.
-
-    Qt's setMarkdown/scrollToAnchor behavior can be inconsistent, especially with
-    embedded HTML anchors. By rendering our own HTML we ensure:
-    - TOC links are clickable
-    - scrollToAnchor() works with <a id="..."></a>
-    """
-    try:
-        font_size_px = int(font_size_px)
-    except Exception:
-        font_size_px = 13
-    font_size_px = max(11, min(22, font_size_px))
-    h2 = font_size_px + 5
-    h3 = font_size_px + 3
-    h4 = font_size_px + 1
-
-    lines = (md or "").splitlines()
-    out = []
-    ul_stack = []  # indent levels
-    in_para = False
-
-    def close_paragraph():
-        nonlocal in_para
-        if in_para:
-            out.append("</p>")
-            in_para = False
-
-    def close_lists(to_level: int = 0):
-        nonlocal ul_stack
-        while len(ul_stack) > to_level:
-            out.append("</ul>")
-            ul_stack.pop()
-
-    pending_anchor_id: str | None = None  # buffered from <a id="..."> line
-
-    for raw in lines:
-        line = raw.rstrip("\n")
-
-        # Buffer <a id="..."></a> anchor lines rather than emitting them
-        # immediately.  Qt's scrollToAnchor() can only find anchors that wrap
-        # actual text content, so we defer and attach the id to the next
-        # heading.  If something other than a heading follows we fall back to
-        # emitting a named span so the anchor is at least present in the DOM.
-        if line.strip().startswith("<a ") and line.strip().endswith("</a>"):
-            close_paragraph()
-            close_lists(0)
-            id_match = re.search(r'id=[\"\'\u201c\u201d]([^\"\'\u201c\u201d]+)[\"\'\u201c\u201d]', line.strip())
-            if id_match:
-                pending_anchor_id = id_match.group(1)
-            else:
-                out.append(line.strip())
-            continue
-
-        # Horizontal rules
-        if line.strip() == "---":
-            close_paragraph()
-            close_lists(0)
-            if pending_anchor_id:
-                out.append(f'<span id="{pending_anchor_id}" style="display:block;"></span>')
-                pending_anchor_id = None
-            out.append("<hr/>")
-            continue
-
-        # Headings — attach any buffered anchor directly to the heading text
-        # so scrollToAnchor() can locate it reliably.
-        m = re.match(r"^(#{1,6})\s+(.*)$", line)
-        if m:
-            close_paragraph()
-            close_lists(0)
-            level = len(m.group(1))
-            text = _inline_to_html(m.group(2).strip())
-            # Keep headings within h2-h4 visually (h1 is huge)
-            h_level = min(max(level + 1, 2), 4)
-            if pending_anchor_id:
-                out.append(
-                    f'<h{h_level}><a name="{pending_anchor_id}" id="{pending_anchor_id}">'
-                    f"{text}</a></h{h_level}>"
-                )
-                pending_anchor_id = None
-            else:
-                out.append(f"<h{h_level}>{text}</h{h_level}>")
-            continue
-
-        # Blank line: end paragraphs/lists cleanly
-        if not line.strip():
-            close_paragraph()
-            close_lists(0)
-            continue
-
-        # List items (supports indentation by 2-space steps)
-        lm = re.match(r"^(\s*)-\s+(.*)$", line)
-        if lm:
-            close_paragraph()
-            indent = len(lm.group(1).replace("\t", "  "))
-            level = indent // 2
-            # open/close lists to current level
-            if len(ul_stack) < level + 1:
-                while len(ul_stack) < level + 1:
-                    out.append("<ul>")
-                    ul_stack.append(level)
-            elif len(ul_stack) > level + 1:
-                close_lists(level + 1)
-            out.append(f"<li>{_inline_to_html(lm.group(2).strip())}</li>")
-            continue
-
-        # Default: paragraph text
-        close_lists(0)
-        if not in_para:
-            out.append("<p>")
-            in_para = True
-            out.append(_inline_to_html(line.strip()))
-        else:
-            out.append("<br/>" + _inline_to_html(line.strip()))
-
-    close_paragraph()
-    close_lists(0)
-    if pending_anchor_id:
-        out.append(f'<span id="{pending_anchor_id}" style="display:block;"></span>')
-
-    body = "\n".join(out)
-    return f"""
-    <html>
-      <head>
-        <style>
-          body {{ font-family: Segoe UI, Consolas, monospace; font-size: {font_size_px}px; color: {c('text')}; }}
-          a {{ color: {c('blue')}; text-decoration: none; }}
-          a:hover {{ text-decoration: underline; }}
-          h2 {{ color: {c('green')}; margin: 14px 0 6px 0; font-size: {h2}px; }}
-          h3 {{ color: {c('green')}; margin: 14px 0 6px 0; font-size: {h3}px; }}
-          h4 {{ color: {c('green')}; margin: 14px 0 6px 0; font-size: {h4}px; }}
-          hr {{ border: 0; border-top: 1px solid {c('sep')}; margin: 14px 0; }}
-          code {{ background: {c('mantle')}; color: {c('text')}; padding: 1px 4px; border-radius: 4px; }}
-          ul {{ margin-top: 6px; margin-bottom: 6px; }}
-        </style>
-      </head>
-      <body>
-        {body}
-        {"<br/>" * 8}
-      </body>
-    </html>
-    """
-
 
 class HelpBrowser(QTextBrowser):
     """QTextBrowser that reliably detects link clicks.
@@ -208,174 +56,19 @@ class HelpBrowser(QTextBrowser):
         super().mouseReleaseEvent(event)
 
 
-_FALLBACK_HELP_MD = """\
-# OF-Scraper GUI Help / README
 
-This page explains what each section of the GUI does and how to use it.
 
-## Left navigation
-
-- **Scraper**: Main workflow for downloading/liking content.
-- **Authentication**: Enter your cookies/headers (stored in your profile `auth.json`).
-- **Configuration**: Edit `config.json` settings (save location, formats, performance, etc.).
-- **Profiles**: Manage profiles (each profile has separate auth + `.data`).
-- **Manage DBs**: Merge `user_data.db` files, and use the optional PostgreSQL database.
-- **Plugins**: List installed plugins, enable/disable, open folders.
-
-## Scraper workflow (Scraper →)
-
-### 1) Select Action
-Choose what you want to do:
-
-- **Download content from a user**: Scrape content and build the table.
-- **Like / Unlike**: Perform like/unlike actions on supported areas.
-- **Download + Like / Unlike**: Do both.
-- **Check modes** (Post Check, Message Check, Paid Check, Story Check): Browse all media for a creator in a table and selectively download.
-
-### 2) Select Content Areas & Filters
-
-#### Content Areas
-These are the sources to scan (depending on action):
-
-- **Profile**: Avatar and banner media.
-- **Timeline**: Main feed posts.
-- **Pinned**: Pinned profile posts.
-- **Archived**: Archived/expired posts.
-- **Highlights**: Saved story highlights.
-- **Stories**: Active/recent stories.
-- **Messages**: Direct messages and PPV message media.
-- **Purchased**: Explicitly purchased/unlocked PPV content.
-- **Streams**: Livestream recordings.
-- **Labels**: Content organized under the model's custom labels.
-
-Note: **Like / Unlike** supports only: Timeline, Pinned, Archived, Streams, Labels.
-
-#### Media Types to Download
-Control which file types are included in this scrape session (defaults to your config filter settings):
-- **Images**, **Videos**, **Audios** — uncheck any to exclude that type for this run only.
-
-#### Additional Options
-- **Scrape entire paid page (slower but more comprehensive)**: Tries harder to enumerate paid items (may be slower).
-- **Scrape labels**: Pull content via labels when available.
-- **Send updates to Discord**: Posts log updates to your configured Discord webhook. Requires a webhook URL in Config → General.
-  - **Discord level**: LOW (warnings/errors/completion only) or NORMAL (standard progress). Default: NORMAL.
-
-#### Advanced Scrape Options
-- **Allow duplicates (do NOT skip duplicates; treat reposts as new items)**: Disables duplicate-skipping logic.
-- **Rescrape everything (ignore cache / scan from the beginning)**: Forces a full history scan.
-  - **Delete model DB before scraping (resets downloaded/unlocked history)**: Deletes the model DB folder so the run starts “fresh”.
-  - **Also delete existing downloaded files for selected models**: Removes downloaded files under your save location for that model.
-
-#### Daemon Mode (Auto-Repeat Scraping)
-- **Enable daemon mode**: Automatically re-runs scraping on an interval.
-- **Interval**: Minutes between runs.
-- Optional notification/sound toggles.
-
-#### Filters (on this page)
-This page contains an embedded version of the same filter panel used on the table page.
-
-### 3) Select Models
-Search and select creators to process.
-
-Tips:
-- Use the search box (supports comma-separated values).
-- Use **Select All / Deselect All / Toggle** to bulk change.
-
-### 4) Scraping / Table page
-
-#### Toolbar buttons
-- **Filters**: Show/hide the filter sidebar.
-- **Reset**: Reset filters.
-- **Apply Filters**: Apply the current filter state.
-- **Start Scraping >>**: Begin scraping the selected areas/models.
-- **New Scrape**: Return to the first step for a new run.
-- **Stop Daemon**: Stops daemon mode if enabled.
-- **Select All / Deselect All**: Controls the download cart selection.
-- **>> Send Downloads**: Queues selected rows for downloading.
-
-#### Table basics
-- Click a cell in **Download Cart** to toggle adding/removing it.
-- Right-click any cell to filter by that value.
-- Click headers to sort.
-
-#### Progress + logs
-- The **overall progress bar** is shown in the footer at the bottom of the table page.
-- The console area shows detailed logs and trace output.
-
-#### “Unlocked” column meanings (important)
-
-The **Unlocked** column is not a direct 1:1 match with “purchased”.
-
-- **Locked**: Not viewable (paywalled).
-- **Preview**: Viewable teaser/preview media for a priced item.
-- **Included**: Viewable media inside a priced message **without purchasing** (e.g., teaser media that OnlyFans still marks as viewable even though the message is priced).
-- **True**: Treated as fully unlocked/accessible (typically purchased / opened content).
-
-## Filters panel (Table page)
-
-- **Text Search**: Regex/substring search (toggle **Full string match**).
-- **Media Type**: Audios / Images / Videos.
-- **Response Type**: Pinned / Archived / Timeline / Stories / Highlights / Streams.
-- **Status**
-  - **Downloaded**: True / False / No (Paid)
-  - **Unlocked**: True / False / Locked
-- **Post Date Range**, **Duration (Length)**, **Price Range**, **ID Filters**, **Username**
-
-<a id="config-root"></a>
-## Configuration (config.json)
-
-Edit your OF-Scraper settings without touching `config.json` directly. Click **Save** to write changes. Each tab has a **?** button that jumps to the relevant help section.
-
-<a id="config-download"></a>
-### Download tab
-
-- **Min Free Space (MB)**: The minimum free disk space required before a download is allowed. Set to `0` to disable the check.
-- **Auto Resume**: When enabled, partially downloaded files are resumed rather than restarted from scratch.
-- **Max Post Count**: Limits how many posts are collected per model. Set to `0` for no limit.
-- **FFmpeg Path**: Full path to your `ffmpeg` (or `ffmpeg.exe`) binary. Required for merging DRM video/audio streams and for integrity checking.
-- **Verify All Integrity**: Also run duration checks on non-DRM video/audio (DRM merges are always checked). Uses `ffprobe` vs API duration; truncated/corrupt files are deleted and marked failed.
-- **DRM Duration Match %**: After remux, require actual playback duration ≥ this percent of the API/MPD expected length (default **98**), **or** at most **1.0s** shorter (API whole-second rounding). Also rejects empty/tiny muxes (&lt; 1 KB or ~0s). Higher = stricter; lower = looser. Failed checks delete the bad file and mark the download failed for retry. Full details: Help → Configuration → Download.
-- **Download Filter**: Choose which media types to include — **Images**, **Audios**, **Videos**, **Text**. This is the default filter applied to every scrape (individual runs can override it on the area selector page).
-- **Post Script**: Optional path to a script that is executed after each download completes.
-
-## Manage DBs
-
-### Merge user_data.db files
-
-1. Pick a **Source Folder** that contains one or more `user_data.db` files.
-2. Pick a **Destination** folder for the merged output.
-3. Click **Start Merge** (back up first).
-
-## Scraping by Post URL / ID
-
-Use **Scrape individual posts by URL or Post ID** (on the Action page) to download
-specific posts without selecting a creator.
-
-**How it works:**
-1. Choose **Scrape individual posts by URL or Post ID** on the Action page and click **Next**
-2. On the URL input page, enter one or more post URLs or post IDs — one per line, or comma-separated
-3. Click **▶ Start Scraping**
-
-**Accepted formats:**
-- Full post URL: `https://onlyfans.com/123456789/username`
-- Post ID only: `123456789`
-- Profile URL: `https://onlyfans.com/username` (scrapes all accessible posts for that creator)
-
-**Notes:**
-- This is equivalent to the TUI command `ofscraper manual --url <url>`
-- Model selection and area selection are skipped entirely
-- Multiple URLs/IDs can be entered at once — separate them with newlines or commas
-- Lines starting with `#` are treated as comments and ignored
-
-## Common troubleshooting
-
-- If a purge option deletes files/DB and you immediately start a download scrape, the scraper may recreate folders/databases right away.
-- “Unlocked” values can include non-purchased viewable media depending on the source type (messages/PPV behavior differs from timeline posts).
-"""
+def _missing_docs_md(repo_path: str) -> str:
+    return (
+        "# Help files not found\n\n"
+        f"The GUI's copy of `{repo_path}` is missing from this install. "
+        "Run the patch script again, or read the docs on GitHub: "
+        f"[{repo_path}]({help_docs.github_url(repo_path)})\n"
+    )
 
 
 class HelpPage(QWidget):
-    """In-app README / help page for the GUI."""
+    """In-app copy of the GitHub docs, with the same pages and anchors."""
 
     def __init__(self, manager=None, parent=None):
         super().__init__(parent)
@@ -384,72 +77,94 @@ class HelpPage(QWidget):
         from ofscraper.gui.utils.ui_scale import get_gui_font_size
 
         self._font_size = get_gui_font_size()
+        self._current = help_docs.DOC_PAGES[0][0]
+        self._expanded: dict[str, set[int]] = {}
+        self._rendered = None
+        self._anchor_index: dict[str, str] | None = None  # name -> repo path
+        self._back: list[tuple[str, int]] = []
+        self._forward: list[tuple[str, int]] = []
+        self._last_width = 0
+        self._images = help_docs.HelpImageCache(parent=self) if help_docs.HelpImageCache else None
+        self._rerender_timer = QTimer(self)
+        self._rerender_timer.setSingleShot(True)
+        self._rerender_timer.setInterval(250)
+        self._rerender_timer.timeout.connect(lambda: self._render(keep_position=True))
+        if self._images is not None:
+            self._images.changed.connect(self._rerender_timer.start)
+            try:
+                QApplication.instance().aboutToQuit.connect(self._images.shutdown)
+            except Exception:
+                pass
         self._setup_ui()
-        self._load_help_text()
-        app_signals.theme_changed.connect(lambda _: self._load_help_text())
+        # The first render waits until the page is shown, so pictures are only
+        # fetched from GitHub when someone opens Help.
+        app_signals.theme_changed.connect(lambda _: self._render(keep_position=True))
         try:
             app_signals.font_size_changed.connect(self._on_global_font_size_changed)
         except Exception:
             pass
 
-    def _on_global_font_size_changed(self, size: int):
-        try:
-            size = int(size)
-        except Exception:
-            return
-        self._font_size = size
-        try:
-            self.font_size_combo.blockSignals(True)
-            idx = self.font_size_combo.findData(size)
-            if idx >= 0:
-                self.font_size_combo.setCurrentIndex(idx)
-            self.font_size_combo.blockSignals(False)
-        except Exception:
-            pass
-        self._sync_font_buttons()
-        self._load_help_text()
+    # --- layout ------------------------------------------------------------------------
 
     def _setup_ui(self):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(24, 24, 24, 24)
-        layout.setSpacing(12)
+        layout.setSpacing(10)
 
         header = QLabel("Help / README")
         style_page_title(header)
         layout.addWidget(header)
 
         subtitle = QLabel(
-            "Quick guide to the OF-Scraper GUI: what each section does and how to use it."
+            "The same docs as on GitHub: pick a page on the left. "
+            "The ? buttons in the GUI open the GUI reference at that option."
         )
         subtitle.setProperty("subheading", True)
         subtitle.setWordWrap(True)
         layout.addWidget(subtitle)
 
-        # Actions row
-        actions = QHBoxLayout()
+        # Row 1: moving around the docs
+        nav = QHBoxLayout()
+        self.back_btn = QPushButton("◀ Back")
+        self.back_btn.setToolTip("Back (Alt+Left)")
+        self.back_btn.clicked.connect(self._go_back)
+        nav.addWidget(self.back_btn)
+        self.forward_btn = QPushButton("Forward ▶")
+        self.forward_btn.setToolTip("Forward (Alt+Right)")
+        self.forward_btn.clicked.connect(self._go_forward)
+        nav.addWidget(self.forward_btn)
+
         self.jump_combo = QComboBox()
         self.jump_combo.setMinimumWidth(260)
-        self.jump_combo.addItem("Jump to…", "")
-        self.jump_combo.addItem("Getting started", "getting-started")
-        self.jump_combo.addItem("Plugins", "plugins-root")
-        self.jump_combo.addItem("Left navigation", "nav-left")
-        self.jump_combo.addItem("Scraper workflow", "scraper-workflow")
-        self.jump_combo.addItem("Select Content Areas & Filters", "sca-root")
-        self.jump_combo.addItem("Select Models", "models-root")
-        self.jump_combo.addItem("Configuration (config.json)", "config-root")
-        self.jump_combo.addItem("Configuration — Download tab", "download-tab")
-        self.jump_combo.addItem("Table / Scraping page", "table-root")
-        self.jump_combo.addItem("Filters", "filters-root")
-        self.jump_combo.addItem("Table columns", "table-columns")
-        self.jump_combo.addItem("Manage DBs", "manage-dbs")
-        self.jump_combo.addItem("Tools", "tools-page")
-        self.jump_combo.addItem("Troubleshooting notes", "troubleshooting")
-        self.jump_combo.addItem("Auth Issues", "auth-issues")
-        self.jump_combo.addItem("Scraping by Post URL / ID", "manual-url-scrape")
+        self.jump_combo.setToolTip("Sections of this page")
         self.jump_combo.currentIndexChanged.connect(self._on_jump_changed)
-        actions.addWidget(self.jump_combo)
+        nav.addWidget(self.jump_combo, 1)
 
-        actions.addSpacing(8)
+        self.find_edit = QLineEdit()
+        self.find_edit.setPlaceholderText("Find in page…")
+        self.find_edit.setClearButtonEnabled(True)
+        self.find_edit.setToolTip("Enter: next match · Shift+Enter: previous match (Ctrl+F)")
+        self.find_edit.returnPressed.connect(
+            lambda: self._find(
+                backward=bool(QApplication.keyboardModifiers() & Qt.KeyboardModifier.ShiftModifier)
+            )
+        )
+        self.find_edit.setMinimumWidth(180)
+        nav.addWidget(self.find_edit)
+
+        self.expand_btn = QPushButton("Show all pictures")
+        self.expand_btn.setToolTip("Open every ▸ section on this page (like clicking each one)")
+        self.expand_btn.clicked.connect(self._toggle_all_details)
+        nav.addWidget(self.expand_btn)
+
+        self.github_btn = QPushButton("Open on GitHub")
+        self.github_btn.setToolTip("Open this page on GitHub in your browser")
+        self.github_btn.clicked.connect(self._open_on_github)
+        nav.addWidget(self.github_btn)
+        layout.addLayout(nav)
+
+        # Row 2: text size + other help
+        actions = QHBoxLayout()
         size_lbl = QLabel("Text size")
         size_lbl.setToolTip(
             "Global GUI text size (also under About → Text size; "
@@ -509,16 +224,27 @@ class HelpPage(QWidget):
         actions.addWidget(self.about_btn)
 
         self.reload_btn = QPushButton("Reload Help")
-        self.reload_btn.clicked.connect(self._load_help_text)
+        self.reload_btn.setToolTip("Read the help files again and retry pictures that didn't load")
+        self.reload_btn.clicked.connect(self._reload)
         actions.addWidget(self.reload_btn)
         layout.addLayout(actions)
+
+        splitter = QSplitter(Qt.Orientation.Horizontal)
+        self.page_list = QListWidget()
+        self.page_list.setMinimumWidth(130)
+        for repo_path, title in help_docs.DOC_PAGES:
+            item = QListWidgetItem(title)
+            item.setData(Qt.ItemDataRole.UserRole, repo_path)
+            item.setToolTip(repo_path)
+            self.page_list.addItem(item)
+        self.page_list.setCurrentRow(0)
+        self.page_list.currentItemChanged.connect(self._on_page_picked)
+        splitter.addWidget(self.page_list)
 
         self.viewer = HelpBrowser()
         # We'll handle all links ourselves for reliability.
         self.viewer.setOpenExternalLinks(False)
         self.viewer.setOpenLinks(False)
-        # With HTML rendering, QTextBrowser's anchorClicked is reliable; keep the
-        # mouse-based fallback too.
         try:
             self.viewer.anchorClicked.connect(
                 lambda url: self._handle_href(url.toString())
@@ -529,7 +255,41 @@ class HelpPage(QWidget):
         self.viewer.setTextInteractionFlags(
             Qt.TextInteractionFlag.TextBrowserInteraction
         )
-        layout.addWidget(self.viewer, stretch=1)
+        splitter.addWidget(self.viewer)
+        splitter.setStretchFactor(0, 0)
+        splitter.setStretchFactor(1, 1)
+        splitter.setSizes([170, 900])
+        layout.addWidget(splitter, stretch=1)
+
+        # only while the Help page has the focus (it shares the window with other pages)
+        for keys, slot in (
+            ("Ctrl+F", self._focus_find),
+            ("Alt+Left", self._go_back),
+            ("Alt+Right", self._go_forward),
+        ):
+            sc = QShortcut(QKeySequence(keys), self)
+            sc.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+            sc.activated.connect(slot)
+        self._sync_history_buttons()
+
+    # --- text size -------------------------------------------------------------------------
+
+    def _on_global_font_size_changed(self, size: int):
+        try:
+            size = int(size)
+        except Exception:
+            return
+        self._font_size = size
+        try:
+            self.font_size_combo.blockSignals(True)
+            idx = self.font_size_combo.findData(size)
+            if idx >= 0:
+                self.font_size_combo.setCurrentIndex(idx)
+            self.font_size_combo.blockSignals(False)
+        except Exception:
+            pass
+        self._sync_font_buttons()
+        self._render(keep_position=True)
 
     def _sync_font_buttons(self):
         from ofscraper.gui.utils.ui_scale import DESIGN_BASE, allowed_sizes
@@ -588,36 +348,11 @@ class HelpPage(QWidget):
 
                 self._font_size = set_gui_font_size(size, persist=True)
                 self._sync_font_buttons()
-                self._load_help_text()
+                self._render(keep_position=True)
         except Exception as e:
             log.debug(f"[GUI] Help font size change failed: {e}")
 
-    def _on_jump_changed(self, idx: int):
-        try:
-            anchor = self.jump_combo.currentData()
-            if anchor:
-                self.scroll_to_anchor(str(anchor))
-                # reset back to placeholder
-                self.jump_combo.blockSignals(True)
-                self.jump_combo.setCurrentIndex(0)
-                self.jump_combo.blockSignals(False)
-        except Exception:
-            pass
-
-    def _handle_href(self, href: str):
-        """Handle internal #anchors and external links."""
-        try:
-            href = (href or "").strip()
-            if not href:
-                return
-            if href.startswith("#"):
-                self.scroll_to_anchor(href[1:])
-                return
-            url = QUrl(href)
-            if url.isValid():
-                QDesktopServices.openUrl(url)
-        except Exception:
-            pass
+    # --- other help buttons ----------------------------------------------------------------
 
     def _on_additional_help(self):
         msg = f"For additional help join our discord {DISCORD_HELP_URL}"
@@ -649,16 +384,289 @@ class HelpPage(QWidget):
         except Exception as e:
             log.debug(f"Welcome dialog failed: {e}")
 
-    def _help_md_path(self) -> Path:
-        # ofscraper/gui/pages/help_page.py → ofscraper/gui/help/GUI_HELP.md
-        return Path(__file__).resolve().parents[1] / "help" / "GUI_HELP.md"
+    def _open_on_github(self):
+        try:
+            QDesktopServices.openUrl(QUrl(help_docs.github_url(self._current)))
+        except Exception:
+            pass
 
-    def scroll_to_anchor(self, anchor: str):
-        """Scroll the viewer to an internal anchor (used by '?' help buttons)."""
+    # --- rendering -------------------------------------------------------------------------
+
+    def _doc_text(self, repo_path: str) -> str:
+        return help_docs.read_doc(repo_path) or _missing_docs_md(repo_path)
+
+    def _viewer_width(self) -> int:
+        try:
+            return max(300, self.viewer.viewport().width() - 16)
+        except Exception:
+            return 900
+
+    def _top_heading(self) -> tuple[str, int] | None:
+        """The heading at or above the top of the view, and how far below it we are."""
+        try:
+            if not self._rendered:
+                return None
+            names = set(self._rendered.anchors.values())
+            cursor = self.viewer.cursorForPosition(QPoint(4, 4))
+            block = cursor.block()
+            layout = self.viewer.document().documentLayout()
+            sb = self.viewer.verticalScrollBar()
+            while block.isValid():
+                it = block.begin()
+                while not it.atEnd():
+                    frag = it.fragment()
+                    if frag.isValid():
+                        for n in frag.charFormat().anchorNames() or []:
+                            if n in names:
+                                y = int(layout.blockBoundingRect(block).y())
+                                return n, sb.value() - (y - 8)
+                    it += 1
+                block = block.previous()
+        except Exception:
+            pass
+        return None
+
+    def _render(self, keep_position: bool = False):
+        where = self._top_heading() if keep_position else None
+        old_value = self.viewer.verticalScrollBar().value() if keep_position else 0
+        md = self._doc_text(self._current)
+        self._last_width = self._viewer_width()
+        try:
+            page = help_docs.render_markdown(
+                md,
+                current=self._current,
+                expanded=self._expanded.get(self._current, set()),
+                image_state=self._images.state if self._images else None,
+                width=self._last_width,
+                font_px=self._font_size,
+                colors=c,
+            )
+        except Exception as e:
+            log.debug(f"[GUI] Help render failed: {e}")
+            self._rendered = None
+            self.viewer.setMarkdown(md)
+            return
+        self._rendered = page
+        self.viewer.setHtml(page.html)
+        if self._images is not None and page.images:
+            self._images.request(page.images)
+        self._fill_jump_combo(page)
+        self._sync_expand_button()
+        if where:
+            name, offset = where
+            QTimer.singleShot(0, lambda: self._scroll_to_name(name, offset))
+        elif keep_position:
+            QTimer.singleShot(0, lambda: self.viewer.verticalScrollBar().setValue(old_value))
+
+    def _fill_jump_combo(self, page):
+        self.jump_combo.blockSignals(True)
+        self.jump_combo.clear()
+        self.jump_combo.addItem("Jump to…", "")
+        for h in page.headings:
+            if h.level in (2, 3) and h.text:
+                indent = "    " if h.level == 3 else ""
+                self.jump_combo.addItem(indent + h.text, h.slug)
+        self.jump_combo.setCurrentIndex(0)
+        self.jump_combo.blockSignals(False)
+
+    def _sync_expand_button(self):
+        n = self._rendered.details_count if self._rendered else 0
+        self.expand_btn.setEnabled(n > 0)
+        opened = self._expanded.get(self._current, set())
+        self.expand_btn.setText("Hide all pictures" if n and len(opened) >= n else "Show all pictures")
+
+    def _toggle_all_details(self):
+        n = self._rendered.details_count if self._rendered else 0
+        opened = self._expanded.setdefault(self._current, set())
+        if n and len(opened) >= n:
+            opened.clear()
+        else:
+            opened.update(range(n))
+        self._render(keep_position=True)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        try:
+            if self._rendered and abs(self._viewer_width() - self._last_width) > 40:
+                self._rerender_timer.start()
+        except Exception:
+            pass
+
+    def _reload(self):
+        self._anchor_index = None
+        if self._images is not None:
+            self._images.retry_failed()
+        self._render(keep_position=True)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if self._rendered is None:
+            self._load_help_text()
+
+    def _load_help_text(self):
+        self._render()
+        try:
+            if self._pending_anchor:
+                a = self._pending_anchor
+                self._pending_anchor = None
+                self.scroll_to_anchor(a)
+        except Exception:
+            pass
+
+    # --- moving around ---------------------------------------------------------------------
+
+    def _remember(self):
+        self._back.append((self._current, self.viewer.verticalScrollBar().value()))
+        del self._back[:-50]
+        self._forward.clear()
+        self._sync_history_buttons()
+
+    def _sync_history_buttons(self):
+        self.back_btn.setEnabled(bool(self._back))
+        self.forward_btn.setEnabled(bool(self._forward))
+
+    def _restore(self, entry):
+        page, value = entry
+        self._show_page(page)
+        QTimer.singleShot(0, lambda: self.viewer.verticalScrollBar().setValue(value))
+        self._sync_history_buttons()
+
+    def _go_back(self):
+        if not self._back:
+            return
+        self._forward.append((self._current, self.viewer.verticalScrollBar().value()))
+        self._restore(self._back.pop())
+
+    def _go_forward(self):
+        if not self._forward:
+            return
+        self._back.append((self._current, self.viewer.verticalScrollBar().value()))
+        self._restore(self._forward.pop())
+
+    def _show_page(self, repo_path: str):
+        if repo_path == self._current and self._rendered is not None:
+            return
+        self._current = repo_path
+        self.page_list.blockSignals(True)
+        for i in range(self.page_list.count()):
+            if self.page_list.item(i).data(Qt.ItemDataRole.UserRole) == repo_path:
+                self.page_list.setCurrentRow(i)
+                break
+        self.page_list.blockSignals(False)
+        self._render()
+
+    def _on_page_picked(self, item, _prev=None):
+        if item is None:
+            return
+        repo_path = item.data(Qt.ItemDataRole.UserRole)
+        if repo_path and repo_path != self._current:
+            self._remember()
+            self._show_page(repo_path)
+
+    def _on_jump_changed(self, idx: int):
+        try:
+            anchor = self.jump_combo.currentData()
+            if anchor:
+                self._remember()
+                self._scroll_to_name(str(anchor))
+                # reset back to placeholder
+                self.jump_combo.blockSignals(True)
+                self.jump_combo.setCurrentIndex(0)
+                self.jump_combo.blockSignals(False)
+        except Exception:
+            pass
+
+    def _focus_find(self):
+        self.find_edit.setFocus()
+        self.find_edit.selectAll()
+
+    def _find(self, backward: bool = False):
+        text = self.find_edit.text()
+        if not text:
+            return
+        def _find_once() -> bool:
+            if backward:
+                return self.viewer.find(text, QTextDocument.FindFlag.FindBackward)
+            return self.viewer.find(text)
+
+        if not _find_once():
+            # wrap around
+            cur = self.viewer.textCursor()
+            cur.movePosition(cur.MoveOperation.End if backward else cur.MoveOperation.Start)
+            self.viewer.setTextCursor(cur)
+            _find_once()
+
+    def _handle_href(self, href: str):
+        """Links: sections open/close, other pages, anchors, the web."""
+        try:
+            href = (href or "").strip()
+            if not href:
+                return
+            kind, target, frag = help_docs.resolve_link(href, self._current)
+            if kind == "toggle":
+                n = int(target)
+                opened = self._expanded.setdefault(self._current, set())
+                opened.symmetric_difference_update({n})
+                self._render(keep_position=True)
+                return
+            if kind in ("anchor", "doc"):
+                self._remember()
+                if kind == "doc":
+                    self._show_page(target)
+                if frag:
+                    self.scroll_to_anchor(frag, page=target)
+                elif kind == "doc":
+                    QTimer.singleShot(0, lambda: self.viewer.verticalScrollBar().setValue(0))
+                return
+            url = QUrl(target)
+            if url.isValid() and url.scheme() in ("http", "https", "mailto", "file"):
+                QDesktopServices.openUrl(url)
+        except Exception as e:
+            log.debug(f"[GUI] Help link failed ({href}): {e}")
+
+    # --- anchors ---------------------------------------------------------------------------
+
+    def _build_anchor_index(self) -> dict[str, str]:
+        """Every anchor name of every page -> its page (the GUI reference wins)."""
+        if self._anchor_index is None:
+            index: dict[str, str] = {}
+            order = [help_docs.REFERENCE_PAGE] + [
+                p for p, _t in help_docs.DOC_PAGES if p != help_docs.REFERENCE_PAGE
+            ]
+            for repo_path in order:
+                text = help_docs.read_doc(repo_path)
+                if not text:
+                    continue
+                try:
+                    page = help_docs.render_markdown(text, current=repo_path)
+                except Exception:
+                    continue
+                for name in page.anchors:
+                    index.setdefault(name, repo_path)
+            self._anchor_index = index
+        return self._anchor_index
+
+    def page_for_anchor(self, anchor: str) -> str | None:
+        """Which page has this anchor: this page, then the GUI reference, then any."""
+        anchor = (anchor or "").strip().lstrip("#")
+        if self._rendered and anchor in self._rendered.anchors:
+            return self._current
+        return self._build_anchor_index().get(anchor)
+
+    def scroll_to_anchor(self, anchor: str, page: str | None = None):
+        """Show the page holding ``anchor`` and scroll to it (used by '?' buttons)."""
         try:
             anchor = (anchor or "").strip().lstrip("#")
             if not anchor:
                 return
+            if page is None or page == self._current:
+                target = self.page_for_anchor(anchor)
+            else:
+                target = page
+            if target and target != self._current:
+                self._show_page(target)
+            elif self._rendered is None:
+                self._render()
             self._pending_anchor = anchor
 
             def _do_scroll():
@@ -667,22 +675,28 @@ class HelpPage(QWidget):
                         return
                     a = self._pending_anchor
                     self._pending_anchor = None
-                    # Qt6's scrollToAnchor() silently fails for dynamically set
-                    # HTML.  Walk the document blocks manually instead.
-                    if not self._scroll_to_anchor_manual(a):
-                        # Fall back to the built-in as a last resort
-                        self.viewer.scrollToAnchor(a)
+                    self._scroll_to_name(a)
                 except Exception:
                     pass
 
-            # Defer so markdown→html render/layout is complete.
-            # 50ms avoids the race between setHtml() and the document
-            # layout pass completing (which 0ms does not guarantee).
+            # Defer so the layout pass after setHtml() is complete.
             QTimer.singleShot(50, _do_scroll)
         except Exception:
             pass
 
-    def _scroll_to_anchor_manual(self, anchor: str) -> bool:
+    def _scroll_to_name(self, anchor: str, offset: int = 0) -> bool:
+        name = anchor
+        if self._rendered:
+            name = self._rendered.anchors.get(anchor, anchor)
+        if self._scroll_to_anchor_manual(name, offset):
+            return True
+        try:
+            self.viewer.scrollToAnchor(name)
+        except Exception:
+            pass
+        return False
+
+    def _scroll_to_anchor_manual(self, anchor: str, offset: int = 0) -> bool:
         """Walk QTextDocument blocks to find an anchor by name and scroll to it."""
         try:
             doc = self.viewer.document()
@@ -699,7 +713,7 @@ class HelpPage(QWidget):
                         names = fmt.anchorNames() or []
                         if anchor in names:
                             rect = layout.blockBoundingRect(block)
-                            y = max(0, int(rect.y()) - 8)
+                            y = max(0, int(rect.y()) - 8 + int(offset or 0))
                             sb.setValue(y)
                             return True
                     it += 1
@@ -708,31 +722,10 @@ class HelpPage(QWidget):
             pass
         return False
 
-    def _load_help_text(self):
-        md = None
-        p = self._help_md_path()
+    def closeEvent(self, event):
         try:
-            if p.exists():
-                md = p.read_text(encoding="utf-8", errors="ignore")
-        except Exception as e:
-            log.debug(f"Failed reading help markdown: {e}")
-
-        if not md:
-            md = _FALLBACK_HELP_MD
-
-        try:
-            _html = _help_md_to_html(md, font_size_px=self._font_size)
-            self.viewer.setHtml(_html)
-        except Exception:
-            self.viewer.setPlainText(md)
-
-        # If we have a pending anchor request, scroll after loading.
-        try:
-            if self._pending_anchor:
-                a = self._pending_anchor
-                self._pending_anchor = None
-                QTimer.singleShot(50, lambda: self._scroll_to_anchor_manual(a)
-                                  or self.viewer.scrollToAnchor(a))
+            if self._images is not None:
+                self._images.shutdown()
         except Exception:
             pass
-
+        super().closeEvent(event)

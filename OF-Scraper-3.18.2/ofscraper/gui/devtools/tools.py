@@ -222,15 +222,21 @@ class GuiTools:
         return handle
 
     def _windows(self):
-        """The visible top-level windows, the active modal one first."""
+        """The visible top-level windows: the active modal one, then other
+        dialogs (the active one first; About is not modal), then main windows."""
         found = []
         modal = QApplication.activeModalWidget()
         if _alive(modal) and modal.isVisible():
             found.append(modal)
-        for w in QApplication.topLevelWidgets():
-            if _alive(w) and w.isVisible() and w not in found and isinstance(
-                w, (QMainWindow, QDialog, QMessageBox)
-            ):
+        tops = [
+            w for w in QApplication.topLevelWidgets()
+            if _alive(w) and w.isVisible() and isinstance(w, (QMainWindow, QDialog, QMessageBox))
+        ]
+        active = QApplication.activeWindow()
+        dialogs = [w for w in tops if isinstance(w, (QDialog, QMessageBox))]
+        dialogs.sort(key=lambda w: w is not active)
+        for w in dialogs + [w for w in tops if w not in dialogs]:
+            if w not in found:
                 found.append(w)
         if _alive(self.window) and self.window not in found:
             found.append(self.window)

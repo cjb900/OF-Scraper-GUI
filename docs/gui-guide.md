@@ -1,4 +1,4 @@
-[🏠 README](../README.md) · [Install](install.md) · [GUI guide](gui-guide.md) · [Docker](docker.md) · [PostgreSQL](postgresql.md) · [Plugins](plugins.md) · [Versions](versions.md) · [Troubleshooting](troubleshooting.md)
+[🏠 README](../README.md) · [Install](install.md) · [GUI guide](gui-guide.md) · [GUI reference](gui-reference.md) · [Docker](docker.md) · [PostgreSQL](postgresql.md) · [Plugins](plugins.md) · [Versions](versions.md) · [Troubleshooting](troubleshooting.md)
 
 ---
 
@@ -63,6 +63,7 @@ Signing in to Fansly: see [Fansly authentication](#fansly-authentication).
 
 - Toggle between **Dark** and **Light** mode using the button at the bottom of the left sidebar
 - Theme preference is saved to `gui_settings.json` in your ofscraper config directory
+- Both tabs follow: switching the theme in one switches the other and the tab bar too; saving it as the default saves it for both
 - Left-nav pages use **colored icons** next to each label (Scraper, Authentication, Configuration, …); plugin pages get their own sidebar entry when loaded
 - While a model list is loading or a scrape is running, theme changes wait until that work finishes
 
@@ -96,6 +97,7 @@ Click the sidebar version button (e.g. **`v3.18.2`**) — or **Help / README →
 - **Reset** restores the default **13** px
 - The sidebar ASCII logo stays at a fixed size and is **not** scaled with text size
 - Like the theme toggle, size changes wait if a model list is loading or a scrape is running
+- Both tabs follow: a size set in one tab is used in the other right away
 
 ### Verbose Log
 - Toggle **Verbose Log** mode using the button in the bottom-left navigation bar (below the Theme button)
@@ -167,16 +169,15 @@ Click the sidebar version button (e.g. **`v3.18.2`**) — or **Help / README →
 
 </details>
 
-Built-in documentation available at any time without leaving the app:
+The same docs you are reading on GitHub, inside the app (they come with the patch, so they match the version you have):
 
-- **Table of contents** with clickable links — each entry scrolls directly to the matching section
-- **Jump to…** dropdown for fast navigation to any section by name
-- **About** and **Text size** — see [About & text size](#about--text-size); Help toolbar also has **A−** / **A+** / size dropdown / **Reset**
-- **Show Welcome** — reopen the first-run welcome tip
-- **Additional Help** button links to the project Discord if you need further assistance
-- Every **?** button throughout the GUI links directly to the relevant section here
-- It is the most detailed reference (every config field, placeholders, troubleshooting). This guide is the overview
-- **Auth Issues** walks built-in capture methods first, then **manual DevTools copy** (Network → filter **`init`** → main timeline → refresh → Request Headers) if Import/Login fail, then a **Wrong user / sess–auth_id** section, then Dynamic Mode / SSL Verify and related tips
+- **Pages** on the left: README, Install, GUI guide, GUI reference, Docker, PostgreSQL, Plugins, Versions, Troubleshooting and Testing tools. Links between pages open in the Help page; links to other websites open in your browser
+- **GUI reference** is the detailed page: every option and setting, one by one. Every **?** button in the GUI opens it at that option
+- **◀ Back** / **Forward ▶** (Alt+Left / Alt+Right), **Jump to…** (the sections of the page you are on) and **Find in page** (Ctrl+F; Enter for the next match, Shift+Enter for the previous one)
+- **▸ Screenshot** lines open and close like on GitHub; **Show all pictures** opens every one on the page. Pictures are downloaded from GitHub the first time they are shown and kept in `gui_help_cache` in the config folder; without internet a picture shows its description instead
+- **Open on GitHub** opens the page you are on in your browser
+- **About**, **Text size** (**A−** / **A+** / size list / **Reset**; see [About & text size](#about--text-size)), **Show Welcome** (the first-run tip) and **Additional Help** (the project Discord)
+- **Reload Help** reads the pages again and retries pictures that didn't load
 
 ## Authentication
 

@@ -1,8 +1,10 @@
-# OF-Scraper GUI Help / README
+[🏠 README](../README.md) · [Install](install.md) · [GUI guide](gui-guide.md) · [GUI reference](gui-reference.md) · [Docker](docker.md) · [PostgreSQL](postgresql.md) · [Plugins](plugins.md) · [Versions](versions.md) · [Troubleshooting](troubleshooting.md)
 
-This is an in-app guide to what each GUI page/section does and how to use it.
+---
 
-Tip: the small **(?)** buttons next to sections will jump you to the matching section in this README.
+# GUI reference
+
+Every page, option and setting of the GUI, one by one. The [GUI guide](gui-guide.md) is the overview with pictures; this page is the detail. In the GUI, the small **?** buttons next to an option open this page at that option (Help / README → **GUI reference**).
 
 ---
 
@@ -142,9 +144,9 @@ Notes:
 <a id="getting-started-patch"></a>
 ### GUI patch
 
-This GUI is shipped as a **patch** applied into your OF-Scraper install (for example `patch_ofscraper_3.17.1_gui.py`). After applying a new patch and restarting:
+This GUI is shipped as a **patch** applied into your OF-Scraper install (for example `patch_ofscraper_3.18.2_gui.py`). After applying a new patch and restarting:
 
-- About → **GUI patch** shows the current patch id (e.g. `…_v365`).
+- About → **GUI patch** shows the current patch id (e.g. `…_v535`).
 - Help / README text and new UI features come from that patch.
 
 If the window does not appear, confirm you launched with `--gui` and that the patch was applied to the same environment you are running.
@@ -296,7 +298,7 @@ Each main page has a colored icon next to its label in the sidebar (for example 
 - **Manage DBs**: Merge `user_data.db` files, switch to the optional PostgreSQL database (PostgreSQL tab), and see or delete creators in it (PostgreSQL creators tab).
 - **Tools**: OF-Scraper's offline tools: check the setup, check downloaded files, rename files after a format change, and more (see [Tools](#tools-page)).
 - **Plugins**: List installed plugins, enable/disable, open the plugins folder. **Load now** / **Unload now** apply without restarting the app.
-- **Help / README**: This page (one shared page — `?` buttons jump here instead of opening extra windows). Toolbar: **Jump to…**, **Text size** (**A−** / size / **A+** / **Reset**), **About**, **Show Welcome**, **Additional Help**.
+- **Help / README**: the GitHub docs inside the app, one page at a time (README, Install, GUI guide, this GUI reference, Docker, PostgreSQL, Plugins, Versions, Troubleshooting, Testing tools). `?` buttons open this reference at their option. Toolbar: **◀ Back** / **Forward ▶**, **Jump to…**, **Find in page**, **Show all pictures**, **Open on GitHub**, **Text size** (**A−** / size / **A+** / **Reset**), **Additional Help**, **Show Welcome**, **About**, **Reload Help**.
 
 Bottom of the sidebar:
 

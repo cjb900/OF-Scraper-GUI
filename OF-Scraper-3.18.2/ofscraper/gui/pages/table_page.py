@@ -1009,9 +1009,18 @@ class TablePage(QWidget):
         self.data_table.deselect_all_cart()
 
     def _on_add_selected_cart(self):
+        try:
+            selected = len(self.data_table._selected_row_indexes())
+        except Exception:
+            selected = 0
         n = self.data_table.add_selected_to_cart()
         if n:
             app_signals.status_message.emit(f"Added {n} selected row(s) to cart")
+        elif selected:
+            app_signals.status_message.emit(
+                f"Nothing added: the {selected} selected row(s) are already downloaded, "
+                "in the cart or locked (click a downloaded row's cart cell to download it again)"
+            )
         else:
             app_signals.status_message.emit(
                 "Select one or more rows first (Ctrl/Shift-click), then Add Selected"

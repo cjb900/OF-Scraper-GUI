@@ -146,6 +146,7 @@ One container can scrape both sites at once: set `ONLYFANS_GUI_ARGS` and `FANSLY
 |---|---|
 | [Install](docs/install.md) | Platforms, Python and FFmpeg, patch script options, how your install is detected, backups and restore, `ofscraper_tools.py` (uninstall and data clean-up) |
 | [GUI guide](docs/gui-guide.md) | Every page and feature, in the order you use them, including the Tools page |
+| [GUI reference](docs/gui-reference.md) | Every option and setting, one by one (what the GUI's **?** buttons open) |
 | [Docker](docs/docker.md) | Running the GUI or the CLI daemon in a container |
 | [PostgreSQL](docs/postgresql.md) | Setting up a PostgreSQL server (Docker Compose example) for the optional database (3.18.0 and later) |
 | [Testing tools](docs/testing-tools.md) | `--testing` installs: test control, an MCP server for driving the GUI in tests |
@@ -154,7 +155,7 @@ One container can scrape both sites at once: set `ONLYFANS_GUI_ARGS` and `FANSLY
 | [Troubleshooting](docs/troubleshooting.md) | Login, DRM keys, FFmpeg, lost files, crashes |
 | [Plugin development](PLUGIN_DEVELOPMENT.md) | Writing your own plugin |
 
-The GUI also has a built-in **Help / README** page with the full reference; every **?** button in the app jumps to the matching section.
+The GUI's **Help / README** page shows these same docs inside the app; every **?** button opens the GUI reference at the matching option.
 
 ## Notes
 

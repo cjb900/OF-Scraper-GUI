@@ -405,6 +405,10 @@ def _define_classes():
                 opener = getattr(self.host, "_ofs_open_test_panel", None)
                 if opener is not None:
                     QTimer.singleShot(0, opener)
+            elif kind == "shared_setting" and isinstance(payload, dict):
+                # Privacy, theme or text size changed in this tab: the other
+                # tab follows (site_context.share_setting)
+                self.host.share_setting(self, payload)
             elif kind == "close_all":
                 # Update now in a tab: close every site, as the close button does
                 QTimer.singleShot(0, self.host.close)
@@ -558,6 +562,34 @@ def _define_classes():
                 tab = self.tabs.currentWidget()
                 if tab is not None and hasattr(tab, "focus_child"):
                     QTimer.singleShot(0, tab.focus_child)
+
+        def share_setting(self, source, payload):
+            """Pass a tab's Privacy / theme / text size change to the other tabs;
+            a theme change restyles the tab bar too."""
+            if payload.get("key") == "theme":
+                try:
+                    from PyQt6.QtWidgets import QApplication
+
+                    from ofscraper.gui.styles import (
+                        get_dark_theme_qss,
+                        get_light_theme_qss,
+                        set_theme,
+                    )
+
+                    dark = payload.get("value") != "light"
+                    set_theme(dark)
+                    QApplication.instance().setStyleSheet(
+                        get_dark_theme_qss() if dark else get_light_theme_qss()
+                    )
+                except Exception as e:
+                    log.debug(f"[GUI] tab bar theme not changed: {e}")
+            for tab in self.site_tabs.values():
+                if tab is source or not tab.running():
+                    continue
+                try:
+                    tab.process.write(site_context.child_message("shared_setting", payload))
+                except Exception as e:
+                    log.debug(f"[GUI] could not pass {payload.get('key')} to {tab.label}: {e}")
 
         def update_tab(self, tab):
             index = self.tabs.indexOf(tab)

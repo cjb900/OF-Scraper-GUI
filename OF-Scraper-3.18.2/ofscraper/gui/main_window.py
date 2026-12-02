@@ -780,10 +780,18 @@ class MainWindow(QMainWindow):
             gui_action("theme_toggle", f"to_dark={not self._is_dark}")
         except Exception:
             pass
+        from_other = getattr(self, "_theme_from_other_tab", None)
+        self._theme_from_other_tab = None
         self._is_dark = not self._is_dark
         set_theme(self._is_dark)
         self._apply_theme_visuals()
-        self._prompt_save_theme()
+        name = "dark" if self._is_dark else "light"
+        if from_other is None:
+            saved = self._prompt_save_theme()
+            self._share_setting("theme", name, saved=bool(saved))
+        elif from_other:
+            # saved as the default in the other tab: here too
+            self._save_theme_default()
 
     def _sync_busy_chrome(self):
         """Disable theme toggle while model fetch / scrape is in flight."""
@@ -819,15 +827,55 @@ class MainWindow(QMainWindow):
         state = "On" if self._verbose_log else "Off"
         app_signals.status_message.emit(f"Verbose logging {state}")
 
+    # --- settings shared live with the other tab ------------------------------------
+
+    def _share_setting(self, key, value, **extra):
+        """Send a change to the other tab, unless it came from there."""
+        if getattr(self, "_from_other_tab", False):
+            return
+        try:
+            from ofscraper.gui import site_context
+
+            site_context.share_setting(key, value, **extra)
+        except Exception:
+            pass
+
+    def _on_shared_setting(self, payload):
+        """The other tab changed Privacy, the theme or the text size: follow it.
+        Equal values do nothing, so the change never goes back and forth."""
+        if not isinstance(payload, dict):
+            return
+        key, value = payload.get("key"), payload.get("value")
+        self._from_other_tab = True
+        try:
+            if key == "privacy_mode":
+                if bool(value) != bool(getattr(self, "_privacy_mode", False)):
+                    self._toggle_privacy_mode()
+            elif key == "gui_font_size":
+                if int(value) != int(get_gui_font_size()):
+                    self._set_gui_font_size(int(value))
+            elif key == "theme":
+                if (value != "light") != bool(self._is_dark):
+                    # no "save as default?" question here; saved there = saved here
+                    self._theme_from_other_tab = bool(payload.get("saved"))
+                    self._toggle_theme()
+        except Exception as e:
+            log.debug(f"[GUI] could not apply {key} from the other tab: {e}")
+        finally:
+            self._from_other_tab = False
+
     def _toggle_privacy_mode(self):
         """Toggle privacy / demo mode (mask secrets and paths in the UI)."""
         self._privacy_mode = not getattr(self, "_privacy_mode", False)
+        from_other = getattr(self, "_from_other_tab", False)
         try:
             from ofscraper.gui.utils.privacy_mode import set_privacy_mode
 
-            set_privacy_mode(self._privacy_mode, persist=True, emit=True)
+            # the other tab already saved it (to the shared settings too)
+            set_privacy_mode(self._privacy_mode, persist=not from_other, emit=True)
         except Exception:
             pass
+        self._share_setting("privacy_mode", self._privacy_mode)
         self._privacy_btn.setText(
             f"Privacy: {'On' if self._privacy_mode else 'Off'}"
         )
@@ -1089,6 +1137,7 @@ class MainWindow(QMainWindow):
             app_signals.font_size_changed.emit(size)
         except Exception:
             pass
+        self._share_setting("gui_font_size", size)
         app_signals.status_message.emit(f"GUI text size: {size} px")
 
     def _prompt_save_theme(self):
@@ -1106,19 +1155,25 @@ class MainWindow(QMainWindow):
             QMessageBox.StandardButton.No,
         )
         if reply == QMessageBox.StandardButton.Yes:
-            try:
-                from ofscraper.gui.utils.gui_settings import (
-                    load_gui_settings,
-                    save_gui_settings,
+            return self._save_theme_default()
+        return False
+
+    def _save_theme_default(self) -> bool:
+        try:
+            from ofscraper.gui.utils.gui_settings import (
+                load_gui_settings,
+                save_gui_settings,
+            )
+            settings = load_gui_settings()
+            settings["theme"] = "dark" if self._is_dark else "light"
+            if save_gui_settings(settings):
+                log.info(
+                    f"[GUI] Default theme saved: {'dark' if self._is_dark else 'light'}"
                 )
-                settings = load_gui_settings()
-                settings["theme"] = "dark" if self._is_dark else "light"
-                if save_gui_settings(settings):
-                    log.info(
-                        f"[GUI] Default theme saved: {'dark' if self._is_dark else 'light'}"
-                    )
-            except Exception as e:
-                log.warning(f"[GUI] Could not save theme preference: {e}")
+                return True
+        except Exception as e:
+            log.warning(f"[GUI] Could not save theme preference: {e}")
+        return False
 
     def _create_pages(self):
         from ofscraper.gui.pages.action_page import ActionPage

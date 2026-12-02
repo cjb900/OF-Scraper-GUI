@@ -677,6 +677,17 @@ def send(kind: str, payload=None) -> None:
         pass
 
 
+# settings both tabs share while running: a change in one tab is applied in
+# the other (MainWindow._on_shared_setting); keys of gui_settings.json
+LIVE_SHARED_SETTINGS = ("privacy_mode", "theme", "gui_font_size")
+
+
+def share_setting(key: str, value, **extra) -> None:
+    """Tell the other tab (through the tab window) that ``key`` changed here."""
+    if key in LIVE_SHARED_SETTINGS:
+        send("shared_setting", {"key": key, "value": value, **extra})
+
+
 def encode_payload(payload) -> str:
     return base64.b64encode(json.dumps(payload).encode("utf-8")).decode("ascii")
 
@@ -983,4 +994,7 @@ def install_child_channel(app, window) -> None:
             install_focus_on_click(app, window)
         # after show(): the window id must exist and the window be mapped
         QTimer.singleShot(0, lambda: send("window", {"id": int(window.winId())}))
+    handler = getattr(window, "_on_shared_setting", None)
+    if handler is not None:
+        on_message("shared_setting", handler)
     send("ready", {"site": current_site()})

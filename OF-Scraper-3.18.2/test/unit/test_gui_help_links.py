@@ -6,7 +6,7 @@ import pytest
 
 pytestmark = pytest.mark.unit
 
-HELP = pathlib.Path(__file__).resolve().parents[2] / "ofscraper" / "gui" / "help" / "GUI_HELP.md"
+HELP = pathlib.Path(__file__).resolve().parents[2] / "ofscraper" / "gui" / "help" / "docs" / "gui-reference.md"
 
 
 def test_help_links_have_targets():

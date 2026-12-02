@@ -27,7 +27,8 @@ HELP = (
     / "ofscraper"
     / "gui"
     / "help"
-    / "GUI_HELP.md"
+    / "docs"
+    / "gui-reference.md"
 )
 
 

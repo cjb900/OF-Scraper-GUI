@@ -56,6 +56,6 @@ def test_daemon_discord_ping_has_a_help_button(qapp):
 def test_help_anchor_exists():
     from pathlib import Path
 
-    help_md = Path(__file__).resolve().parents[2] / "ofscraper" / "gui" / "help" / "GUI_HELP.md"
+    help_md = Path(__file__).resolve().parents[2] / "ofscraper" / "gui" / "help" / "docs" / "gui-reference.md"
     text = help_md.read_text(encoding="utf-8")
     assert '<a id="sca-daemon-discord-ping"></a>' in text
