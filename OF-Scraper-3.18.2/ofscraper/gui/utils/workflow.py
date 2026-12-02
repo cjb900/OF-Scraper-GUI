@@ -1442,7 +1442,49 @@ def _api_types_for_areas(areas):
     return allowed or None
 
 
-def _load_models_from_db(selected_models, date_range=None, media_ids=None, stats_only=False, per_model_from_dates=None, append=False, areas=None):
+def _downloaded_since(data, before_ids):
+    """Media ids downloaded now that weren't before the run (``before_ids``,
+    None when unknown: then nothing)."""
+    if before_ids is None:
+        return set()
+    return {
+        str(r.get("media_id"))
+        for r in data or []
+        if r.get("downloaded")
+        and r.get("media_id") is not None
+        and str(r.get("media_id")) not in before_ids
+    }
+
+
+def _filter_rows_by_date(data, dr_from=None, dr_to=None, keep_ids=()):
+    """(rows inside [dr_from, dr_to], number left out). A row without a date
+    stays (paid media often has none), and so does one whose media id is in
+    ``keep_ids`` (downloaded during this run, whatever its post date)."""
+    import arrow as _arrow
+
+    filtered = []
+    skipped = 0
+    for r in data or []:
+        if keep_ids and str(r.get("media_id")) in keep_ids:
+            filtered.append(r)
+            continue
+        posted = r.get("posted_at") or r.get("created_at")
+        if not posted:
+            filtered.append(r)
+            continue
+        try:
+            dt = _arrow.get(posted)
+        except Exception:
+            filtered.append(r)
+            continue
+        if (dr_from and dt < dr_from) or (dr_to and dt > dr_to):
+            skipped += 1
+            continue
+        filtered.append(r)
+    return filtered, skipped
+
+
+def _load_models_from_db(selected_models, date_range=None, media_ids=None, stats_only=False, per_model_from_dates=None, append=False, areas=None, per_model_prerun_downloaded=None):
     """Query the DB for all media records of each selected model and emit
     them to the GUI table.  Runs synchronously (called from the scraper
     background thread after the pipeline finishes).
@@ -1463,6 +1505,11 @@ def _load_models_from_db(selected_models, date_range=None, media_ids=None, stats
 
     append: add the rows to the table instead of replacing it (paid scrapes
     emit one creator at a time).
+
+    per_model_prerun_downloaded: optional dict {model_id: {media_id}} of the
+    media downloaded before this run. With a per_model_from_dates bound, a row
+    older than it is still kept when it was downloaded during this run (an
+    old post's file a daemon round downloaded showed nowhere).
 
     Returns a dict: {username: {"photos": N, "videos": N, "audios": N,
                                 "dl_photos": N, "dl_videos": N, "dl_audios": N}}
@@ -1645,36 +1692,22 @@ def _load_models_from_db(selected_models, date_range=None, media_ids=None, stats
             # DB write is shown (filters out historical pre-run duplicates).
             _dr_from = _global_dr_from
             _dr_to = _global_dr_to
+            _new_downloads = set()
             if not _date_range_enabled and per_model_from_dates:
                 _model_from = per_model_from_dates.get(model_id)
                 if _model_from:
                     _dr_from = _model_from  # open-ended upper bound (show up to now)
+                    _new_downloads = _downloaded_since(
+                        data, (per_model_prerun_downloaded or {}).get(model_id)
+                    )
 
             # Apply date range filter if active — keep only rows within the
             # scraping window so the table reflects the scraped period.
             if (_dr_from or _dr_to) and data:
                 try:
-                    import arrow as _arrow
-                    filtered = []
-                    skipped = 0
-                    for _r in data:
-                        _posted = _r.get("posted_at") or _r.get("created_at")
-                        if not _posted:
-                            # No date on record — include it rather than silently drop it.
-                            # Paid media sometimes lacks posted_at; skipping hides valid rows.
-                            filtered.append(_r)
-                            continue
-                        try:
-                            _dt = _arrow.get(_posted)
-                            if _dr_from and _dt < _dr_from:
-                                skipped += 1
-                                continue
-                            if _dr_to and _dt > _dr_to:
-                                skipped += 1
-                                continue
-                            filtered.append(_r)
-                        except Exception:
-                            filtered.append(_r)
+                    filtered, skipped = _filter_rows_by_date(
+                        data, _dr_from, _dr_to, keep_ids=_new_downloads
+                    )
                     log.debug(
                         f"[DB Load] Date filter: kept {len(filtered)}, "
                         f"skipped {skipped} out-of-range records for {username}"
@@ -2337,6 +2370,7 @@ class GUIWorkflow:
         self._launch_excluded = None
         self._live_rows_emitted = False
         self._db_prerun_mtimes = {}  # {model_id: arrow datetime} — DB mtime before runner() touches it
+        self._db_prerun_downloaded = {}  # {model_id: {media_id}} downloaded before the run
         self._db_prerun_dl_counts = {}  # {model_name: {dl_photos, dl_videos, dl_audios}} — pre-scrape baseline
         self._connect_signals()
         # Mute Discord at startup — the handler is initialized from the config
@@ -2886,6 +2920,7 @@ class GUIWorkflow:
             pass
         self._live_rows_emitted = False
         self._db_prerun_mtimes = {}
+        self._db_prerun_downloaded = {}  # {model_id: {media_id}} downloaded before the run
         self._db_prerun_dl_counts = {}
         self._per_model_run_stats = {}
         self._active_download_model = None
@@ -3653,6 +3688,7 @@ class GUIWorkflow:
                 except Exception:
                     pass
                 self._db_prerun_mtimes = {}
+                self._db_prerun_downloaded = {}  # {model_id: {media_id}} downloaded before the run
                 self._db_prerun_dl_counts = {}
 
                 # Reset GUI progress counters/state each run so the overall progress bar
@@ -4047,9 +4083,21 @@ class GUIWorkflow:
                                             database_reads as _dbr_mtime,
                                         )
 
-                                        _max_posted = _dbr_mtime.newest_posted_at(
+                                        _found_pg = _dbr_mtime.read_creator_media(
                                             _m_mtime.id, _m_mtime.name
                                         )
+                                        _rows_pg = _found_pg[0] if _found_pg else []
+                                        _dates_pg = [
+                                            str(_r.get("posted_at"))
+                                            for _r in _rows_pg
+                                            if _r.get("posted_at")
+                                        ]
+                                        _max_posted = max(_dates_pg) if _dates_pg else None
+                                        self._db_prerun_downloaded[_m_mtime.id] = {
+                                            str(_r.get("media_id"))
+                                            for _r in _rows_pg
+                                            if _r.get("downloaded") and _r.get("media_id") is not None
+                                        }
                                         if _max_posted:
                                             self._db_prerun_mtimes[_m_mtime.id] = (
                                                 _arrow_mtime.get(_max_posted)
@@ -4088,6 +4136,16 @@ class GUIWorkflow:
                                                 _sq_row = _sq_conn.execute(
                                                     "SELECT MAX(posted_at) FROM medias"
                                                 ).fetchone()
+                                                # what was downloaded before this run: a
+                                                # file of an older post downloaded now is
+                                                # still listed in the table afterwards
+                                                self._db_prerun_downloaded[_m_mtime.id] = {
+                                                    str(_r[0])
+                                                    for _r in _sq_conn.execute(
+                                                        "SELECT media_id FROM medias WHERE downloaded"
+                                                    ).fetchall()
+                                                    if _r[0] is not None
+                                                }
                                             finally:
                                                 _sq_conn.close()
                                             _max_posted = _sq_row[0] if _sq_row else None
@@ -4326,6 +4384,14 @@ class GUIWorkflow:
                                 or self._selected_actions == {"manual_url"}
                             )
                             else getattr(self, "_db_prerun_mtimes", {})
+                        ),
+                        per_model_prerun_downloaded=(
+                            None
+                            if (
+                                self._scrape_paid
+                                or self._selected_actions == {"manual_url"}
+                            )
+                            else getattr(self, "_db_prerun_downloaded", {})
                         ),
                         areas=(
                             None

@@ -295,6 +295,23 @@ def _linux_display_name(browser: str) -> str:
     return mapping.get(browser, browser.title())
 
 
+def _profile_install_method(cookies, profile_path, resolved=None) -> str:
+    """How the browser whose profile was read is installed: what the reader
+    said, else the profile's folder (Flatpak and Snap keep theirs apart), else
+    the install the import found, else apt. Import Results said "apt" for a
+    Flatpak-only Zen while the question before it said Flatpak."""
+    if cookies.get("_firefox_install"):
+        return str(cookies["_firefox_install"])
+    if cookies.get("_firefox_flatpak"):
+        return "flatpak"
+    path = str(profile_path or "").replace("\\", "/")
+    if "/.var/app/" in path:
+        return "flatpak"
+    if "/snap/" in path:
+        return "snap"
+    return str(resolved or "apt")
+
+
 def _linux_method_label(method: str) -> str:
     return {
         "apt": "apt",
@@ -5662,6 +5679,9 @@ class AuthPage(QWidget):
             ]
             if browser_name in {"zenbrowser", "firefox"}:
                 src = cookies.get("_firefox_profile") or ""
+                method = _profile_install_method(
+                    cookies, src, getattr(linux_install, "method", None) or install_method
+                )
                 try:
                     # the profile folder has the user name in it
                     from ofscraper.gui.utils.privacy_mode import display_or_mask
@@ -5670,9 +5690,6 @@ class AuthPage(QWidget):
                 except Exception:
                     pass
                 on_linux = platform.system() == "Linux"
-                method = cookies.get("_firefox_install") or (
-                    "flatpak" if cookies.get("_firefox_flatpak") else "apt"
-                )
                 # apt / Flatpak / Snap / .deb only exist on Linux
                 kind = f" ({_linux_method_label(method)})" if on_linux else ""
                 msg_parts.append(

@@ -897,6 +897,7 @@ The summary includes:
 - **Areas** — content areas selected on the Areas page (Timeline, Messages, Labels, …)
 - **Media types** — Images / Videos / Audios (or config default)
 - **Options** — high-impact flags when enabled, for example:
+  - **Dry run** (listed first: nothing is downloaded or changed)
   - Allow duplicates
   - **Rescrape everything** (emphasized)
   - Scrape entire paid page

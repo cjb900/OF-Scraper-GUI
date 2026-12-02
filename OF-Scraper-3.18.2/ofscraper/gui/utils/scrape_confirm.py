@@ -39,6 +39,7 @@ class ScrapeJobSummary:
     date_from: str | None = None
     date_to: str | None = None
     check_mode: bool = False
+    dry_run: bool = False
 
     @property
     def model_count(self) -> int:
@@ -160,6 +161,12 @@ def format_summary_html(summary: ScrapeJobSummary) -> str:
     media = ", ".join(summary.mediatypes) if summary.mediatypes else "(config default)"
 
     flags = []
+    if summary.dry_run:
+        # first: it changes what everything else here means
+        flags.append(
+            f"<b style='color:{c('green')}'>Dry run</b>: nothing is downloaded or "
+            "changed; a window says what a download would get"
+        )
     if summary.scrape_paid:
         flags.append("Scrape entire paid page")
     if summary.allow_dupes:
@@ -230,6 +237,7 @@ def build_summary_from_workflow(workflow) -> ScrapeJobSummary:
         scrape_paid=bool(getattr(workflow, "_scrape_paid", False)),
         scrape_labels=False,
         allow_dupes=bool(advanced.get("allow_dupe_downloads")),
+        dry_run=bool(advanced.get("dry_run")) and not is_check,
         rescrape_all=bool(advanced.get("rescrape_all")),
         delete_db=bool(advanced.get("delete_model_db")),
         delete_downloads=bool(advanced.get("delete_downloads")),
@@ -292,6 +300,10 @@ def build_summary_from_table_start(table_page, area_page) -> ScrapeJobSummary:
             getattr(area_page, "delete_downloads_check", None)
             and area_page.delete_downloads_check.isChecked()
         )
+        summary.dry_run = bool(
+            getattr(area_page, "dry_run_check", None)
+            and area_page.dry_run_check.isChecked()
+        ) and not summary.check_mode
     except Exception:
         pass
 

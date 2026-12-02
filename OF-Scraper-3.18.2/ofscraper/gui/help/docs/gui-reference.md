@@ -583,6 +583,8 @@ Notes:
 
 Between cycles the table footer shows a **Last run** chip (downloads / fails / size) and a **Next run** countdown with wall-clock ETA. The phase badge stays **Daemon** while waiting and flips to **Running** on the next cycle. **Stop Daemon** clears those chips. Each cycle is also recorded in **History**.
 
+After each cycle the table is filled from the database: the posts newer than the previous cycle, plus every file the cycle downloaded, also from older posts (before v537 those were downloaded but not listed).
+
 <a id="sca-daemon-enable"></a>
 #### Enable daemon mode
 Automatically re-runs scraping on a schedule.

@@ -77,6 +77,21 @@ def _make_help_btn(anchor: str) -> QToolButton:
     return b
 
 
+def _shown_export_path(path) -> str:
+    """The exported file for the done message: its folder hidden in Privacy
+    mode (it is usually under the home folder), the file name kept."""
+    try:
+        from ofscraper.gui.utils.privacy_mode import PRIVACY_PLACEHOLDER, is_privacy_mode
+
+        if is_privacy_mode():
+            import os
+
+            return os.path.join(PRIVACY_PLACEHOLDER, os.path.basename(str(path)))
+    except Exception:
+        pass
+    return str(path)
+
+
 def run_end_notice(actions, status, run_dl=0, failed=0):
     """(title, message) for the notification shown when a run ends."""
     actions = set(actions or ())
@@ -1740,7 +1755,7 @@ class TablePage(QWidget):
         QMessageBox.information(
             self,
             "Export CSV",
-            f"Wrote {n} row(s) to:\n{path}",
+            f"Wrote {n} row(s) to:\n{_shown_export_path(path)}",
         )
 
     def _rerun_history_entry(self, entry: dict):
