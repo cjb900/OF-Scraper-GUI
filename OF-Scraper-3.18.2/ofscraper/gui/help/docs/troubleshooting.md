@@ -42,6 +42,12 @@ When reporting a problem, include your **GUI patch id** (sidebar version button 
   `New-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem" -Name LongPathsEnabled -Value 1 -PropertyType DWORD -Force`
 - You can also use a shorter Save Location or folder format, or set **Text Length** (Configuration → File Options)
 
+## Photos fail with "the server sent an empty reply (200)"
+
+- OnlyFans answered with an empty file. On some old OnlyFans posts (2017–2018 especially) the post lists a photo **twice**, under two media IDs with the same file name: one copy is the real photo, the other is empty. On the website the empty copy shows as *"The image could not be loaded"* in the post's gallery
+- The real copy downloads normally, so the photo isn't missing. From **v540** (3.18.2) the empty copy counts as **skipped**, not failed, when its twin in the same post is downloaded; the log says *"OnlyFans lists this photo twice and this copy is empty"*. It's saved as a permanent skip, so later runs leave it out (`--retry-permanent-skips` tries it again)
+- An empty reply **without** a downloaded twin still counts as failed: OnlyFans no longer has that photo's full-size file. OnlyFans usually still has a smaller **preview** of it (about 760 px wide). From **v541**, turn on **Configuration → Download → Save Preview When Photo Is Gone** to save that preview instead; the file name ends in `_preview`, and the log says *"saved its preview instead"*. It's off by default
+
 ## Downloads are very slow
 
 - Check **Configuration → Performance → Download Speed Limit**. The limit only started working in v420. GUI versions before v420 saved it in the wrong unit, so `500` (meant as 500 KB/s) is now about 1 KB/s. The log warns once when the limit is this low. Set it again and save, or use `0` for unlimited

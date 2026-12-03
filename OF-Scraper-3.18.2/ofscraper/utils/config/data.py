@@ -12,6 +12,7 @@ r"""
 """
 
 import contextlib
+import os
 
 from humanfriendly import InvalidSize, parse_size
 
@@ -994,6 +995,22 @@ def get_verify_all_integrity(config=None):
         "verify_all_integrity",
         "download_options.verify_all_integrity",
     )
+
+
+@wrapper.config_reader
+def get_photo_preview_fallback(config=None):
+    """GUI patch: when a photo's full-size file is empty on OnlyFans and the
+    post has no downloaded copy of it, save OnlyFans' smaller preview
+    instead (download.utils.empty_twins). Off unless set; the env variable
+    OFSC_PHOTO_PREVIEW_FALLBACK turns it on when config.json doesn't say."""
+    _note_reads("photo_preview_fallback", "download_options.photo_preview_fallback")
+    if config is not False:
+        val = _first_set(
+            config, "photo_preview_fallback", "download_options.photo_preview_fallback"
+        )
+        if val is not None:
+            return str(val).strip().lower() in ("1", "true", "yes", "on")
+    return os.getenv("OFSC_PHOTO_PREVIEW_FALLBACK", "").strip().lower() in ("1", "true", "yes", "on")
 
 
 @wrapper.config_reader

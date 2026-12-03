@@ -809,6 +809,7 @@ These placeholders can be used in **Directory Format** and **File Format**.
 - **Max Post Count (`download_options.max_post_count`)**: Limit posts to scan (0 = unlimited).
 - **Media type filter**: checkboxes for **Images** / **Audios** / **Videos** / **Text** (empty selection is blocked on Save / scrape start).
 - **Verify All Integrity (`download_options.verify_all_integrity`)**: Also integrity-check non-DRM video/audio (DRM merges are always checked).
+- **Save Preview When Photo Is Gone (`download_options.photo_preview_fallback`)**: off by default. Some old OnlyFans photos have an empty full-size file (*the server sent an empty reply (200)*). When the post has no downloaded copy of the photo, save OnlyFans' smaller preview instead (usually 760 px wide), named as the full file plus `_preview`, and count it as downloaded. A photo OnlyFans lists twice, once as an empty copy, never needs it: the empty copy counts as skipped (v540). Env: `OFSC_PHOTO_PREVIEW_FALLBACK=true`.
 - **DRM Duration Match % (`download_options.drm_duration_match_threshold`)**: Post-download quality gate for remuxed media (see below). Default **98**.
 
 #### DRM Duration Match % (what it does)

@@ -19,7 +19,7 @@ from ofscraper.commands.scraper.actions.download.managers.fansly_stream_download
     FanslyStreamDownloadManager,
 )
 from ofscraper.commands.scraper.actions.download.run import consumer, download
-from ofscraper.commands.scraper.actions.download.utils import silent
+from ofscraper.commands.scraper.actions.download.utils import empty_twins, silent
 from ofscraper.commands.scraper.actions.download.utils.desc import desc
 from ofscraper.commands.scraper.actions.download.utils.refresh import (
     fansly_refresher,
@@ -234,6 +234,16 @@ async def process_dicts(username, model_id, medialist, posts, on_result=None):
                         if not task.done():
                             task.cancel()
                     await asyncio.gather(*consumers, return_exceptions=True)
+                # a photo OnlyFans lists twice, once as an empty file: the
+                # empty copy's failure counts as skipped when its twin is
+                # downloaded (utils/empty_twins.py)
+                if not stop.requested.is_set():
+                    try:
+                        await empty_twins.settle(medialist, username, model_id)
+                        # what's left: the preview, if Configuration says so
+                        await empty_twins.save_previews(c, medialist, username, model_id)
+                    except Exception as E:
+                        logging.getLogger("shared").debug(f"empty copies not checked: {E}")
         finally:
             fansly_refresher.reset()
             await asyncio.get_event_loop().run_in_executor(

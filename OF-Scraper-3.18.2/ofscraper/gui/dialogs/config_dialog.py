@@ -672,6 +672,15 @@ class ConfigPage(QWidget):
         # Binary options
         self._add_path(form, "ffmpeg", "FFmpeg Path", is_dir=False,
                        tooltip="Path to ffmpeg binary for combining audio/video streams (DRM content).\nLeave empty if ffmpeg is in your system PATH.")
+        self._add_check(
+            form, "photo_preview_fallback", "Save Preview When Photo Is Gone", False,
+            tooltip=(
+                "Some old OnlyFans photos have an empty full-size file: OnlyFans\n"
+                "answers with nothing, and the site can't show the photo enlarged.\n"
+                "When the post has no other copy of the photo, save OnlyFans'\n"
+                "smaller preview instead (usually 760 px wide). The file name ends\n"
+                "in _preview. Off: such a photo stays a failed download."
+            ))
         self._add_check(form, "verify_all_integrity", "Verify All Integrity", False,
                         tooltip=(
                             "Also run duration integrity checks on non-DRM video/audio "
@@ -1202,7 +1211,8 @@ class ConfigPage(QWidget):
                                   "override_audio_extension",
                                   "image_extension",
                                   "video_extension", "audio_extension"]),
-                ("download_options", ["system_free_min", "auto_resume", "max_post_count", "verify_all_integrity"]),
+                ("download_options", ["system_free_min", "auto_resume", "max_post_count", "verify_all_integrity",
+                                      "photo_preview_fallback"]),
                 ("binary_options", ["ffmpeg"]),
                 ("script_options", list(_SCRIPT_OPTION_KEYS)),
                 ("performance_options", ["download_sems", "download_limit"]),
@@ -1536,6 +1546,9 @@ class ConfigPage(QWidget):
             w = self._widgets.get("verify_all_integrity")
             if w:
                 set_nested(config, "download_options", "verify_all_integrity", w.isChecked())
+            w = self._widgets.get("photo_preview_fallback")
+            if w:
+                set_nested(config, "download_options", "photo_preview_fallback", w.isChecked())
             w = self._widgets.get("drm_duration_match_percent")
             if w:
                 set_nested(

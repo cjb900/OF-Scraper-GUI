@@ -376,7 +376,9 @@ class Media(base.base):
         if not self.url and not self.mpd:
             return None
 
-        base_url = self.url or self.mpd
+        # a preview saved in place of an empty full-size file keeps the full
+        # file's name, plus "_preview" (use_preview)
+        base_url = getattr(self, "_name_url", None) or self.url or self.mpd
         if not base_url:
             return None
 
@@ -394,7 +396,27 @@ class Media(base.base):
         if self.responsetype == "Profile":
             date_str = arrow.get(self.date or 0).to("local").format("YYYY_MM_DD")
             return f"{filename}_{date_str}"
-        return filename
+        return filename + (getattr(self, "_name_suffix", None) or "")
+
+    @property
+    def preview_url(self):
+        """OnlyFans' smaller copy of a photo (files.preview), or None."""
+        return self.files_source.get("preview")
+
+    def use_preview(self):
+        """Download the preview instead of the full-size file, named as the
+        full file plus "_preview". False when there is no preview."""
+        preview = self.preview_url
+        if not preview or preview == self.url:
+            return False
+        self._name_url = self.url
+        self._name_suffix = "_preview"
+        self._final_url = preview
+        try:
+            del self.final_filename  # cached from the full-size name
+        except Exception:
+            pass
+        return True
 
     @async_cached_property
     async def final_filename(self):
