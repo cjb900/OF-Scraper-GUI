@@ -4,6 +4,52 @@ Paste-ready overview (keep ≤ 4000 characters). Full dated changelog: `RELEASE_
 
 ---
 
+## 2026-12-02
+
+**OF-Scraper GUI 3.18.2 — major update (v423–v539)**
+
+Run `patch_ofscraper_3.18.2_gui.py` (tip `20261202_gui_3_18_2_v539`). On a 3.14.7 install it upgrades OF-Scraper to 3.18.2 the way it was installed (pip, pipx or uv) and keeps your settings, login and databases. After that, **About → Update now** installs new patches for you. Staying on 3.14.7? Use `patch_ofscraper_3.14.7_gui.py` (tip v491, OnlyFans only, fixes only). Docker: rebuild (3.18.2 is the default) and recreate the container.
+
+**⚠️ Check after updating**
+• `ofscraper --gui` now opens an **OnlyFans** tab and a **Fansly** tab. `OFSC_GUI_TABS=0` gives the old single window.
+• With the default save location, the OnlyFans tab offers once to move your creators into `~/Data/ofscraper/OnlyFans`.
+• Key Mode: **manual** is recommended; cdrm / cdrm2 / keydb are marked not working.
+• Updates come from this project's GitHub releases, never PyPI.
+• Discord messages are batched per creator with a totals card; avatars only with **Show model avatars**.
+• A refused login now ends the run with a red **Failed** and says why.
+
+**New — Fansly**
+Login in the built-in browser or **Import from browser**, **My Lists**, Profile / Timeline / Messages / Purchased / Walls, check mode and cart, clean captions. Both sites can scrape at the same time; Privacy, theme and text size follow between the tabs.
+
+**New — Features**
+• **Tools page:** check my setup, check downloaded files, rename to the current format and more, without scraping.
+• **Dry run:** see what a download would get; nothing is downloaded or changed.
+• **Daemon:** refresh the creator list before each run.
+• **Discord SUMMARY** level: one message per run.
+• **Optional PostgreSQL** (Manage DBs).
+• **Notification when a run finishes.**
+• **Help / README** shows the full docs with pictures; **?** buttons open the new GUI reference.
+
+**Fixes**
+• A scrape after check mode no longer re-downloads everything.
+• Media sent in more than one post is recorded as downloaded (it downloaded again each run).
+• Check mode builds huge tables in under a second; unbought media shows as Locked.
+• Like / Unlike honours the date range; Metadata runs again.
+• The GUI no longer closes itself during a model load.
+• Response Type filter, local Post Date, cart buttons and Select Models after a scrape fixed.
+• Text files when no media is new; after action script runs from the GUI.
+• Log panel: no tracebacks or debug lines with Verbose Log off.
+
+**Privacy and security**
+Privacy mode now hides captions (also in CSV), the signed-in Fansly name, profile and PostgreSQL details, and names in log lines. The full Discord webhook link and the DRM device key are never written to a log (make a new webhook if you shared an older log).
+
+**Linux / Docker**
+The patch script checks and installs the Qt system libraries. Docker: start both sites with `ONLYFANS_GUI_ARGS` / `FANSLY_GUI_ARGS`, optional VNC password, health check.
+
+Full changelog: `Notes/RELEASE_NOTES.md`.
+
+---
+
 ## 2026-11-12
 
 **OF-Scraper GUI 3.14.7 — v423–v424 update**
