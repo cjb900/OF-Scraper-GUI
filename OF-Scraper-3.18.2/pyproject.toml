@@ -106,6 +106,8 @@ minversion = "6.0"
 addopts = "-ra -q"
 # a warning is a bug to fix or a filter to justify here
 filterwarnings = ["error"]
+# a test stuck for 5 minutes prints every thread's stack (CI hangs)
+faulthandler_timeout = 300
 pythonpath = [".", "test"]
 testpaths = ["test"]
 # test/legacy targets the pre-3.12 module layout and no longer imports

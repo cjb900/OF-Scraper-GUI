@@ -58,6 +58,7 @@ def test_downloaded_media_paths_query():
         [(1, 10, "/d", "a.mp4", 1), (2, 20, "/d", "b.mp4", 0)],
     )
     rows = conn.execute(media_ops.allPostFileDLCheck).fetchall()
+    conn.close()
     assert rows == [(1, 10, "/d", "a.mp4")]
 
 

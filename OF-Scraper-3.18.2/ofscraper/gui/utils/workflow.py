@@ -1598,6 +1598,7 @@ def _load_models_from_db(selected_models, date_range=None, media_ids=None, stats
                 data = None
                 post_info = {}
                 for attempt in range(retries):
+                    conn = None
                     try:
                         conn = sqlite3.connect(
                             database_path, check_same_thread=False, timeout=30
@@ -1614,14 +1615,17 @@ def _load_models_from_db(selected_models, date_range=None, media_ids=None, stats
                     except sqlite3.OperationalError as oe:
                         if "locked" in str(oe).lower() and attempt < retries - 1:
                             log.debug(f"[DB Load] Database locked for {username}, retrying in 1s... (attempt {attempt+1}/{retries})")
-                            if conn:
-                                try:
-                                    conn.close()
-                                except Exception:
-                                    pass
                             time.sleep(1.0)
                             continue
                         raise
+                    finally:
+                        # closed after a read as well as after an error (it was
+                        # left to garbage collection: a ResourceWarning on 3.13+)
+                        if conn is not None:
+                            try:
+                                conn.close()
+                            except Exception:
+                                pass
 
             log.debug(f"[DB Load] Found {len(data)} media records in DB for {username}")
 

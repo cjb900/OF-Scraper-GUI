@@ -131,6 +131,7 @@ def _post(control, body, token="secret-token", origin=None, path="/mcp"):
                 out["status"], out["body"] = r.status, json.loads(text) if text else None
         except urllib.error.HTTPError as e:
             out["status"], out["body"] = e.code, None
+            e.close()  # an unclosed error reply is a ResourceWarning on 3.14
 
     t = threading.Thread(target=go)
     t.start()

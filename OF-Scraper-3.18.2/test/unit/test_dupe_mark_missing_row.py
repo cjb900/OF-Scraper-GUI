@@ -23,7 +23,8 @@ def db(monkeypatch):
     conn.execute(
         "INSERT INTO medias (id, media_id, post_id, api_type, media_type, unlocked, model_id)"
         " VALUES (1, ?, ?, 'Messages', 'Images', 0, ?)", (MEDIA, OLD_POST, MODEL))
-    return conn
+    yield conn
+    conn.close()  # left open, 3.13+ warns (ResourceWarning) in a later test
 
 
 def _media(post_id):

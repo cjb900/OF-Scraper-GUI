@@ -411,7 +411,9 @@ class WindowTestControl(TestControl):
             with urllib.request.urlopen(request, timeout=timeout) as reply:
                 message = json.loads(reply.read())
         except urllib.error.HTTPError as e:
-            raise ToolError(f"the {site} tab's test control refused the call (HTTP {e.code})") from None
+            code = e.code
+            e.close()  # the error reply holds an open response
+            raise ToolError(f"the {site} tab's test control refused the call (HTTP {code})") from None
         except (urllib.error.URLError, OSError, ValueError) as e:
             raise ToolError(
                 f"the {site} tab's test control isn't answering on port {port} "

@@ -13,16 +13,19 @@ on:
 jobs:
   run:
     runs-on: ubuntu-latest
+    # the suite takes a few minutes; a hung test used to hold the runner
+    # for GitHub's 6-hour limit
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        # 3.17.1 supports 3.11 and up; 3.15 is left out because lz4 has no
+        # 3.18.2 supports 3.11 and up; 3.15 is left out because lz4 has no
         # wheels for it yet and needs a C compiler.
         python-version: ["3.11", "3.12", "3.13", "3.14"]
     defaults:
       run:
         # the project (pyproject.toml, uv.lock) lives in the version folder
-        working-directory: OF-Scraper-3.17.1
+        working-directory: OF-Scraper-3.18.2
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -50,7 +53,7 @@ jobs:
           QT_QPA_PLATFORM: offscreen
       - name: Run tests
         # the GUI patch's tests. test/ also holds upstream's own suite, which
-        # tests stock 3.17.1 (placeholder URLs, unpatched headers) and isn't
+        # tests stock 3.18.2 (placeholder URLs, unpatched headers) and isn't
         # expected to pass against the patched tree.
         # The coverage table is printed in the log (not uploaded anywhere).
         run: uv run --frozen pytest test/unit --cov=ofscraper --cov-report term
