@@ -46,7 +46,8 @@ _RICH_TAG = re.compile(
 
 
 def _strip_markup(message) -> str:
-    return _RICH_TAG.sub("", str(message or ""))
+    # and Rich's escaped brackets: "\\[name]" printed with its backslash
+    return _RICH_TAG.sub("", str(message or "")).replace("\\[", "[")
 
 
 def _show_line(level, message) -> bool:

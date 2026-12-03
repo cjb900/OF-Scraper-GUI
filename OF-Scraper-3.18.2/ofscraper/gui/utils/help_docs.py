@@ -295,7 +295,9 @@ def _image_html(attr_text: str, current: str, base_width: int, state: ImageState
     alt = a.get("alt", "") or "picture"
     url = image_source(a.get("src", ""), current)
     if _ACTIONS_BADGE.search(url or ""):
-        return f'<span class="imgnote">{html.escape(html.unescape(alt), quote=False)}</span>'
+        # plain text, so the link around it shows it in link colour (the grey
+        # italic note read like a picture that didn't load)
+        return html.escape(html.unescape(alt), quote=False)
 
     st = state(url) if url else ("failed", "", None)
     if st[0] != "ready":
