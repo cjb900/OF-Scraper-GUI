@@ -2,6 +2,132 @@
 
 ---
 
+## 2026-12-02 — Major update (v423–v539) — OF-Scraper GUI 3.18.2
+
+Everything since the **2026-11-11** release (patch `v422`), including the v423–v424 fixes listed in the next entry. The GUI now runs on **OF-Scraper 3.18.2** and adds a **Fansly** tab next to OnlyFans.
+
+- **Recommended:** `patch_ofscraper_3.18.2_gui.py`, patch tip **`20261202_gui_3_18_2_v539`**. OnlyFans and Fansly, optional PostgreSQL.
+- **Staying on OF-Scraper 3.14.7:** `patch_ofscraper_3.14.7_gui.py`, patch tip **`20261116_gui_3_14_7_v491`** (OnlyFans only; it gets the fixes marked *3.14.7 too* below, not the new features).
+- The 3.17.1, 3.18.0 and 3.18.1 patches were published on the testing branch along the way and aren't updated any more; move to 3.18.2.
+
+**How to update.** Run `python patch_ofscraper_3.18.2_gui.py`. On a 3.14.7 install it asks to upgrade OF-Scraper to 3.18.2 and does it the way it was installed (pip, pipx or uv), keeping your settings, login, profiles, History and databases. From then on, **About → Update now** installs newer patches for you. Docker: rebuild with the new patch (`GUI_PATCH_VERSION: "3.18.2"`, the default) and recreate the container.
+
+### ⚠️ Changes to check after updating
+
+- **OF-Scraper is upgraded from 3.14.7 to 3.18.2.** Nothing is lost, but go back to the 3.14.7 patch if you need to stay on 3.14.7. The patch now ships only the files the GUI still changes; upstream has most of the earlier fixes built in.
+- **`ofscraper --gui` opens a window with an OnlyFans tab and a Fansly tab.** Each site runs in its own process with its own settings in `~/.config/ofscraper/fansly/` for Fansly. `OFSC_GUI_TABS=0` gives the old single OnlyFans window.
+- **OnlyFans downloads can move into their own folder.** If your OnlyFans save location is still the default `~/Data/ofscraper` and creators are saved there, the OnlyFans tab asks once whether to move them into `~/Data/ofscraper/OnlyFans` (next to Fansly's folder). The database download paths follow. A custom save location is never touched.
+- **Key Mode:** `manual` is labelled *(recommended)*. `cdrm`, `cdrm2` and `keydb` are labelled *(currently not working)*: cdrm's service has been offline for years, and cdrm2 / keydb were never built in (choosing them silently ran manual). Saved values are unchanged.
+- **Updates come from this project's GitHub releases, not PyPI.** The GUI used to offer a newer OF-Scraper from PyPI, which can break the patched GUI. *(3.14.7 too)*
+- **Discord messages look different:** one message per creator instead of one per line, a totals card at the end (green, or red when something failed), the site name in each message, and no avatar links unless you tick **Show model avatars**.
+- **A login problem now ends the run** with the reason in an error box, instead of carrying on with a refused login. **Failed** shows in red in the status bar, and the Auth chip turns orange until a good run or a credentials save.
+- **The "Scrape labels" box is gone.** It never did anything; the **Labels** area (Walls on Fansly) is what scrapes labels.
+- **Text-only posts:** with a File Format that has both `{text}` and `{filename}`, the `.txt` name used the post text twice. `{filename}` is now the post ID there, as it's the media ID for media. Other formats are unchanged. *(3.14.7 too)*
+- **Help / README now shows the GitHub docs** inside the app; the old in-app help is the new **GUI reference** page.
+
+---
+
+### OnlyFans and Fansly side by side
+
+- Both sites can scrape at the same time; a tab that's downloading shows **●** before its name, and closing the window stops both cleanly (it asks first if one is downloading).
+- On Windows the site fills its tab, keeps keyboard focus in its text fields, and the taskbar shows the GUI's own icon. On Linux the tabs use X11 / XWayland; where a window can't be embedded (macOS, Wayland only), each site opens in its own window.
+- **Privacy, theme and text size are shared live**: change one in either tab and the other tab and the tab bar follow at once. Only the tab you clicked asks whether to save a theme as the default (v536).
+- The window talks to each tab over a private local connection, so a tab can't lose its link to the window (v538). On one Windows PC the OnlyFans tab used to stop hearing the window a few seconds after starting, and closed itself on v532.
+- A shared temp folder between the two sites is warned about on Save: a run cleans its temp folder at start and could delete the other site's downloads in progress.
+- New logo and app icon.
+
+### Fansly
+
+- **Authentication:** log in with the built-in browser, **Import from browser** (reads the token from a signed-in Firefox, Zen, LibreWolf, Floorp, Waterfox, Chrome, Edge, Brave, Opera, Vivaldi or Chromium on this computer), or paste the token and user agent. **Save & Test** says what went wrong in plain words; **Save**, **Clear** and **Open fansly_auth.json** are there too. The token is never logged.
+- **Areas:** Profile (avatar and banner), Timeline, Messages, Purchased and **Walls** (Fansly's profile tabs), all ticked by default.
+- **My Lists:** load only the creators on lists you made on fansly.com, from the Select Action page or with `-ml` / `--my-list` (also `-ul`). Select Models also lists creators you subscribe to but don't follow.
+- **Check mode** for posts (timeline and walls), messages and purchased, with the same check options and cart as OnlyFans.
+- Captions are cleaned of Fansly's style codes (`[s:lg]`, `[c:blue]`, `**bold**`) in file names, the table and the database.
+- A file the CDN refuses (older videos' separate audio) falls back to the plain MP4 when there is one, else fails at once with a clear reason. Plugins now hear about Fansly stream videos too.
+- A timeline scan logs Fansly's own media counts next to what it found.
+- Not on Fansly: Story Check, Like / Unlike, metadata, all-purchased, post-URL scraping and DRM keys. Plugins are OnlyFans only for now, and the Fansly tab's Plugins page says so.
+
+### New features
+
+- **Tools page** (sidebar): OF-Scraper's offline tools for the tab's site without scraping: **Check my setup** (doctor), check downloaded files (verify, with *Mark missing as not downloaded*), rename files to the current name format, move a creator's files, recover name collisions and show creators' past usernames. Tools that change something show a preview first, and Apply asks before it runs (v524).
+- **Dry run** (Areas page → advanced options): count what a download would get without downloading or changing anything; a window shows the totals per area with example paths. The Review dialog lists it when it's on (v524, v537).
+- **Daemon: Refresh the creator list before each run**, so new subscriptions are scraped and ended ones dropped; chosen creators stay as chosen. `--refresh-users` in Docker's `GUI_ARGS` ticks it (v524).
+- **Discord SUMMARY level:** one message per run with the totals (v524).
+- **Optional PostgreSQL database** (Manage DBs → PostgreSQL, 3.18.0 and later): connect, test, import your `user_data.db` files, export them back, and the **PostgreSQL creators** tab to see and delete creators' records. The address is saved in its own file, never in `config.json`. **Merge DBs** is now **Manage DBs**. Setup guide: `docs/postgresql.md`.
+- **Update now** (About, or the update prompt): downloads the new patch script, closes the GUI and runs it in a console, then offers to start the GUI again. **Include testing builds** in About checks the testing branch too.
+- **System notification when a run finishes**, per site (on by default; Daemon Mode options).
+- **About** shows the Python version and how OF-Scraper was installed (pip, pipx, uv, Docker image or standalone).
+- **Help / README** shows the README and every doc page with their pictures (loaded from GitHub and cached), with a page list, Back / Forward, Jump to…, Find in page, Show all pictures and Open on GitHub. The **?** buttons open the new **GUI reference** at their option.
+
+### Scraping and downloads
+
+- **A scrape after check mode no longer re-downloads everything** as `name (1)` copies (v448).
+- **Downloads of media sent in more than one post are recorded.** With duplicates allowed, a media sent in two messages (an unbought one, then the bought one) was downloaded but never marked, so it downloaded again each run (v449; the same bug was in 3.14.7's code).
+- **Like / Unlike** honours the Post Date Range on every area (a September-only run liked 109 posts instead of 16), fills the Liked column live and says *Liking…* (v452).
+- **Metadata** runs again (it stopped at once on 3.17.1) (v461).
+- **Windows:** long duplicate names (`name (1)`) no longer fail with *Invalid argument* (v434); long-paths support carried into 3.18.2's new name code.
+- **Include Post Text** writes text files also when no media is new (v527), and naming them from the caption works again (v526).
+- The **after action script** now runs from the GUI after each creator's download, like and unlike, as on the command line (v528).
+- **Manual post URLs:** a second URL run reports its own totals, not both runs' (v520).
+- Sizes use OF-Scraper's units (1 GB = 1000³ bytes), so the GUI's totals match the log.
+- "coroutine ignored GeneratorExit" after the files were done is no longer reported as a download error (also on Discord).
+
+### Check mode
+
+- **Builds its table in one pass:** a creator with 13,873 items never got past *Generating UI Table*; 14,000 rows now take under a second (v447).
+- Media you haven't bought shows as **Locked** and can't go in the cart (v483).
+- Each check logs a totals line per creator: items, downloaded, not downloaded, locked, per media type.
+- The **Review** dialog no longer lists the last scrape's daemon, date filter or delete options, and no daemon starts after a check (v531).
+- A media downloaded for one post counts as downloaded for the other posts it's in when duplicates aren't allowed (paid check showed media sold in two messages as missing).
+
+### Scraping page, table and filters
+
+- **Response Type filter** lists the types in the table (on Fansly too) and hides only the type you untick; it used to offer six fixed OnlyFans types and hide every Messages row (v531).
+- **Post Date** is local time in every table (it was UTC in the scrape table).
+- **Cart:** Add Selected skips downloaded rows and says why when nothing was added; Remove Selected puts rows back; Select All says how many it added.
+- **Daemon:** the table fills live during each run on a desktop, lists every file a round downloaded (also from older posts), Stop Daemon can be used again after a restart, and New Scrape sets the footer back to Ready.
+- The post-run **failure summary** lists only items that are still missing; a failure the retry fixed is no longer listed (v509).
+- **Select Models** lists every subscription after a scrape (it showed only the last scraped creator), refills after a different list was loaded, and Back / Next reloads the creators (v515–v519).
+- A run that fails before scraping leaves the table empty instead of showing older rows; a Timeline-only run shows no Messages rows.
+- The Areas page packs the content area boxes without gaps.
+
+### Discord
+
+- One message per creator, the site name in each message, *▶ Scrape started · site · N models*, the Final Stats Summary in a code block and a coloured totals card (v471).
+- **Show model avatars** (next to the Discord level) adds creator avatars; Fansly avatars are uploaded as pictures, since their links need the login.
+- **The full webhook link is never written to a log** any more: a retry line wrote it with its token (v505). If you shared a log from before, make a new webhook.
+
+### Privacy and security
+
+- Privacy mode now also hides: the Text column (post captions) on screen and in CSV exports; the Welcome plugins path; the Fansly auth path, user agent and signed-in account name; the browser profile path in Import Results; the PostgreSQL host, database, user and address; the folder in the Export CSV message; creator names and IDs in log lines (as `[Hidden for Privacy]`).
+- A field locked by Privacy mode says so: *Hidden by Privacy mode — turn it off to edit*. *(3.14.7 too)*
+- **DRM Key Creation** no longer copies the device's private key into the log or output box; the key file is still saved *(3.14.7 too)*. It also shows the tool's output without terminal colour codes and no longer closes the OnlyFans tab.
+
+### Stability and logs
+
+- **The GUI no longer closes itself during a model load** when you click back into it (all six self-closes in the crash logs) (v504).
+- A broken `auth.json` stops with the line and column of the error instead of retrying forever; the GUI opens when the PostgreSQL server can't be reached.
+- **Log panel:** with Verbose Log off, no DEBUG lines, no tracebacks of expected errors (such as an offline auth check), no blank `[WARNING]` lines, no Rich markup and no crash-diagnostic lines.
+- Configuration saves apply at once (a new Dynamic Mode was used only from the next scrape) and keep values you didn't touch.
+- `gui_settings.json` is written whole, so a read can't catch it half written.
+- Closing the GUI after a run with failed files exits cleanly.
+
+### Installer and Docker
+
+- **Linux:** the patch scripts check the system libraries Qt needs (libGL, libEGL, xcb, fontconfig, …) and offer to install missing ones with apt-get, dnf, pacman or zypper. *(3.14.7 too)*
+- A pip install on Windows is detected as pip, not pipx; a pipx install is upgraded in place; an `ofscraper-community` 3.16.x install is replaced by `ofscraper`; a PostgreSQL driver you installed is kept.
+- **Docker:** builds 3.18.2 by default; `ONLYFANS_GUI_ARGS` / `FANSLY_GUI_ARGS` auto-start each site; optional `VNC_PASSWORD`; a health check; a warning when a site's save location isn't on a volume; Live Stream Monitor's Chromium installs; an unattended auto-start logs configuration warnings instead of waiting on a dialog nobody sees; `OFSC_DATABASE_URL` for PostgreSQL.
+
+### Testing tools (for testers)
+
+- `--testing` installs **test control**: an MCP server on `127.0.0.1` (port 8764 for the window) that a tool like Claude Code can use to drive the GUI, read it and take screenshots. It's off until turned on, needs a token, never hands out secrets, and refuses screenshots of login pages. See `docs/testing-tools.md`.
+
+### Docs
+
+- New and rewritten: README, Install (including upgrading from 3.14.7 and Linux libraries), GUI guide, the new **GUI reference**, Docker, PostgreSQL, Versions (with 3.18.x columns), Troubleshooting and Testing tools; new screenshots of both tabs.
+
+---
+
 ## 2026-11-12 — Update (v423–v424) — OF-Scraper GUI 3.14.7
 
 Two download fixes since the 2026-11-11 release (patch `v422`). GUI patch tip is now **`20261112_gui_3_14_7_v424`**.
