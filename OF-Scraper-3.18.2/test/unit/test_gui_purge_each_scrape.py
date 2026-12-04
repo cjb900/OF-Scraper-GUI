@@ -42,7 +42,10 @@ def env(tmp_path, monkeypatch):
     slot = lambda level, msg: messages.append((level, msg))  # noqa: E731
     app_signals.log_message.connect(slot)
     yield SimpleNamespace(db_path=db_path, save=save, messages=messages)
-    app_signals.log_message.disconnect(slot)
+    try:
+        app_signals.log_message.disconnect(slot)
+    except TypeError:
+        pass  # already disconnected (seen on 3.14 on GitHub)
 
 
 def _make_db(env, with_file=False):

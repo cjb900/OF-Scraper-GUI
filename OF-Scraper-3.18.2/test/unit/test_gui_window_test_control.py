@@ -106,7 +106,9 @@ def window_setup(qapp, gui_settings, monkeypatch, tmp_path):  # noqa: F811
     for site in ("onlyfans", "fansly"):
         page = FakeWindow()
         page.setWindowTitle(f"{site} page")
-        page.setStyleSheet(f"QMainWindow {{ background: {colors[site]}; }}")
+        # every widget of the page, not just the window: on GitHub's runner
+        # the page's child widgets painted over a window-only background
+        page.setStyleSheet(f"background: {colors[site]};")
         page.resize(400, 300)
         page.show()
         child = TestControl(page)
@@ -215,9 +217,20 @@ def test_screenshot_shows_the_window_with_the_site_in_its_tab(window_setup):
     ratio = frame.devicePixelRatio() or 1
     assert img.width() == frame.width()
     container = host.site_tabs["fansly"].container
-    centre = container.mapTo(host, container.rect().center())
-    colour = img.pixelColor(int(centre.x() * ratio), int(centre.y() * ratio))
-    assert (colour.red(), colour.green(), colour.blue()) == (255, 0, 0)  # the Fansly page
+    # the Fansly page (red) fills its tab. Count red over a grid rather than
+    # testing one point: the page's own controls sit where the fonts put
+    # them (on GitHub's runner the centre fell on a drop-down)
+    origin = container.mapTo(host, container.rect().topLeft())
+    samples = red = 0
+    for fx in range(1, 20):
+        for fy in range(1, 20):
+            x = int((origin.x() + container.width() * fx / 20) * ratio)
+            y = int((origin.y() + container.height() * fy / 20) * ratio)
+            c = img.pixelColor(x, y)
+            samples += 1
+            red += (c.red(), c.green(), c.blue()) == (255, 0, 0)
+    # about half are red (the rest are the page's controls); none without the page
+    assert red > samples // 4, f"{red} of {samples} points in the tab are the Fansly page's red"
     # above the page: the window's own tab bar, not the page
     bar = host.tabs.tabBar()
     top = bar.mapTo(host, bar.rect().center())

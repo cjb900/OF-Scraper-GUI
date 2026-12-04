@@ -33,14 +33,25 @@ jobs:
         uses: astral-sh/setup-uv@v10.3.0
         with:
           python-version: ${{ matrix.python-version }}
-      - name: Install Qt system libraries and FFmpeg
-        # the GUI tests run headless (offscreen) but PyQt6 still loads these;
-        # ffmpeg is needed by the DRM decrypt test
+      - name: Install Qt system libraries
+        # the GUI tests run headless (offscreen) but PyQt6 still loads these
+        timeout-minutes: 10
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libegl1 libgl1 libx11-6 libdbus-1-3 libfontconfig1 libfreetype6 libglib2.0-0t64 libxkbcommon0 \
-            ffmpeg
+          sudo apt-get install -y --no-install-recommends -o Acquire::Retries=3 \
+            libegl1 libgl1 libx11-6 libdbus-1-3 libfontconfig1 libfreetype6 libglib2.0-0t64 libxkbcommon0
+      - name: Install FFmpeg
+        # needed by the DRM decrypt test. A static build from GitHub: apt's
+        # ffmpeg pulls in ~100 packages, and the Ubuntu mirror once took
+        # 28 minutes for them
+        timeout-minutes: 5
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 3 -o ffmpeg.tar.xz \
+            https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest-linux64-gpl-8.1.tar.xz
+          tar -xJf ffmpeg.tar.xz
+          echo "$RUNNER_TEMP/ffmpeg-n8.1-latest-linux64-gpl-8.1/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/ffmpeg-n8.1-latest-linux64-gpl-8.1/bin/ffmpeg" -version | head -1
       - name: Install dependencies
         # gui: without PyQt6 every GUI test file skips itself
         run: uv sync --locked --extra test --extra gui
