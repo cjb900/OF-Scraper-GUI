@@ -64,3 +64,19 @@ def test_saving_unchanged_keeps_spaces_zeros_and_lists(page):
 def test_a_save_refreshes_the_run_settings(page):
     page._save_config()
     assert page.refreshed == [True]
+
+
+def test_forbidden_characters_defaults_to_remove_and_saves_a_choice(page):
+    # no forbidden_characters in the file: the page shows the default
+    assert page._widgets["forbidden_characters"].currentText() == "remove"
+    page._save_config()
+    assert page.saved[-1]["file_options"]["forbidden_characters"] == "remove"
+    page._widgets["forbidden_characters"].setCurrentText("replace")
+    page._save_config()
+    assert page.saved[-1]["file_options"]["forbidden_characters"] == "replace"
+
+
+def test_a_saved_replace_shows_on_the_page(page):
+    page._config["file_options"]["forbidden_characters"] = "replace"
+    page._load_config()
+    assert page._widgets["forbidden_characters"].currentText() == "replace"

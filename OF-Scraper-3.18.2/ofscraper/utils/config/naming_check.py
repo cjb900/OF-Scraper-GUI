@@ -70,6 +70,16 @@ LIVE_PLACEHOLDERS = _with_aliases(
 )
 
 
+FORBIDDEN_MODES = ("remove", "replace")
+
+
+def forbidden_characters_mode(value):
+    """remove or replace, matched without regard to case; None for anything else"""
+    if isinstance(value, str) and value.strip().lower() in FORBIDDEN_MODES:
+        return value.strip().lower()
+    return None
+
+
 def text_type(value):
     """letter or word, matched without regard to case; None for anything else"""
     if isinstance(value, str) and value.strip().lower() in TEXT_TYPES:

@@ -924,6 +924,25 @@ def get_TempDir(config=None):
 
 
 @wrapper.config_reader
+def get_forbidden_characters(config=None):
+    """remove (the default) or replace: what happens to the characters a
+    file name can't hold. Anything else falls back, and the startup rewrite
+    of config.json then replaces it."""
+    default = naming_check.forbidden_characters_mode(
+        of_env.getattr("FORBIDDEN_CHARACTERS_DEFAULT")
+    ) or "remove"
+    if config is False:
+        return default
+    value = _value(
+        config,
+        "FORBIDDEN_CHARACTERS_DEFAULT",
+        "forbidden_characters",
+        "file_options.forbidden_characters",
+    )
+    return naming_check.forbidden_characters_mode(value) or default
+
+
+@wrapper.config_reader
 def get_filename_collision(config=None):
     return _value(
         config,

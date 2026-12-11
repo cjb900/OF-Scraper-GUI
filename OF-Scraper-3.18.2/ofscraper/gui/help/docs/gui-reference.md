@@ -758,6 +758,7 @@ Controls where downloaded content is saved and how folders/files are named.
     - Time: `HH`, `H`, `hh`, `h`, `mm`, `m`, `ss`, `s`
     - Timezone: `ZZ`, `Z`
 - **Text Type (`file_options.text_type_default`)**: Whether text-length is measured by letters or words.
+- **Forbidden Characters (`file_options.forbidden_characters`)**: What happens to characters Windows doesn't allow in a file name (`< > : " / \ | ? *`) in post text, label names and the date. **remove** (the default) leaves them out, so "Q&A: what?" becomes `Q&A what`. **replace** puts a look-alike in their place instead (`：？⧸⧹＂｜＊＜＞`), giving `Q&A： what？`. Control characters, and the `;` captions drop, are removed either way. Files already downloaded keep their names and aren't downloaded again (media are matched by id); **Rename files to the current name format** on the Tools page can rename them.
 - **Enable Truncation (`file_options.truncation_default`)**: Whether long names are truncated to fit OS path/name limits (Windows/Linux filename components max ~255).
 
 #### File path / directory format placeholders

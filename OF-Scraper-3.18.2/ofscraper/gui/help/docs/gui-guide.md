@@ -307,6 +307,7 @@ A saved change applies straight away, including to **Test Credentials** (for exa
   - **File Format** — must include a uniqueness token: `{filename}`, `{media_id}`, or `{original_filename}`
   - **Date Format** — Arrow/Moment-style tokens (e.g. `YYYY-MM-DD`); avoid Windows-illegal characters like `:`
   - **Text Length / Space Replacer / Truncation** — caption length in names, space substitution, OS path truncation
+  - **Forbidden Characters** — characters Windows doesn't allow in names (`: ? /` and the rest): removed, or with **replace** shown as look-alikes (`： ？ ⧸`)
   - Full placeholder list: in-app **Help → Configuration → File Options**
 
 <details><summary>Screenshot</summary>

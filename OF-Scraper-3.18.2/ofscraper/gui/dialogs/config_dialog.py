@@ -615,6 +615,13 @@ class ConfigPage(QWidget):
         self._add_combo(form, "text_type_default", "Text Type",
                         ["letter", "word"],
                         tooltip="How 'Text Length' is counted:\n- letter: count individual characters\n- word: count whole words")
+        self._add_combo(form, "forbidden_characters", "Forbidden Characters",
+                        ["remove", "replace"],
+                        tooltip="Characters Windows doesn't allow in a file name: < > : \" / \\ | ? *\n"
+                                "- remove: leave them out (the default)\n"
+                                "- replace: use a look-alike instead (： ？ ⧸ ⧹ ＂ ｜ ＊ ＜ ＞)\n"
+                                "Applies to post text, label names and the date in names.\n"
+                                "Files already downloaded keep their names; they aren't downloaded again.")
         self._add_check(form, "truncation_default", "Enable Truncation", True,
                         tooltip="Truncate long filenames to fit OS path/name limits.\n"
                                 "Windows/Linux filename components max ~255 characters/bytes.\n"
@@ -1206,6 +1213,7 @@ class ConfigPage(QWidget):
                 ("file_options", ["save_location", "dir_format", "file_format",
                                   "textlength", "space_replacer", "date",
                                   "text_type_default", "truncation_default",
+                                  "forbidden_characters",
                                   "override_image_extension",
                                   "override_video_extension",
                                   "override_audio_extension",
@@ -1505,6 +1513,9 @@ class ConfigPage(QWidget):
             w = self._widgets.get("truncation_default")
             if w:
                 set_nested(config, "file_options", "truncation_default", w.isChecked())
+            w = self._widgets.get("forbidden_characters")
+            if w:
+                set_nested(config, "file_options", "forbidden_characters", w.currentText())
 
             for check_key in (
                 "override_image_extension",

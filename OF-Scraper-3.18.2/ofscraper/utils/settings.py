@@ -206,6 +206,8 @@ def merged_settings():
     if not naming_check.space_replacer_ok(merged.space_replacer):
         # "/" would make folders, and a backslash or ":" can't be in a name
         merged.space_replacer = " "
+    # replace: a look-alike for each character a file name can't hold
+    merged.forbidden_characters = config_data.get_forbidden_characters()
     merged.text_length = (
         args.textlength
         if args.textlength is not None

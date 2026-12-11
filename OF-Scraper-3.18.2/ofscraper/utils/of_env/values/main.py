@@ -66,6 +66,12 @@ def load_main_config():
     # Default: " " (space)
     config["SPACE_REPLACER_DEFAULT"] = os.getenv("OFSC_SPACE_REPLACER_DEFAULT", " ")
 
+    # FORBIDDEN_CHARACTERS_DEFAULT: Default for `file_options.forbidden_characters` (what happens to characters a file name can't hold: "remove" or "replace" with look-alikes).
+    # Default: remove
+    config["FORBIDDEN_CHARACTERS_DEFAULT"] = os.getenv(
+        "OFSC_FORBIDDEN_CHARACTERS_DEFAULT", "remove"
+    )
+
     # PROGRESS_DEFAULT: Default for `advanced_options.downloadbars` (whether to show per-file download progress bars).
     # Default: False
     config["PROGRESS_DEFAULT"] = os.getenv(

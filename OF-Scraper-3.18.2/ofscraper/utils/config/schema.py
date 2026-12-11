@@ -35,6 +35,7 @@ def get_current_config_schema(config: dict = None) -> dict:
             "video_extension": data.get_video_extension(config=config),
             "audio_extension": data.get_audio_extension(config=config),
             "filename_collision": data.get_filename_collision(config=config),
+            "forbidden_characters": data.get_forbidden_characters(config=config),
         },
         "live_options": {
             "save_location": data.get_live_save_location(config=config),
