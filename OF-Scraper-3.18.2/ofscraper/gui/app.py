@@ -490,6 +490,16 @@ def launch_gui(manager=None):
     if _temp_conflict:
         log.warning(_temp_conflict)
 
+    # ofscraper --gui -u name1,name2: load only those creators
+    try:
+        from ofscraper.gui.utils import startup_creators
+
+        _named = startup_creators.capture()
+        if _named:
+            log.info(f"[GUI] Loading only the creators named with -u: {', '.join(_named)}")
+    except Exception as e:
+        log.warning(f"[GUI] Couldn't read the -u creators: {e}")
+
     from ofscraper.gui.main_window import MainWindow
 
     window = MainWindow(manager=manager)

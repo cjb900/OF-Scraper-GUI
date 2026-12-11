@@ -410,12 +410,13 @@ class MainWindow(QMainWindow):
                         if getattr(m, "name", "").strip().lower() not in excluded
                     ]
                 else:
-                    want = set(usernames)
+                    # by name, account id, or an old name (-u oldname)
+                    from ofscraper.utils.username_match import select_models
+
                     selected_models = [
                         m
-                        for m in models
-                        if getattr(m, "name", "").strip().lower() in want
-                        and getattr(m, "name", "").strip().lower() not in excluded
+                        for m in select_models(models, sorted(usernames))[0]
+                        if getattr(m, "name", "").strip().lower() not in excluded
                     ]
                 if not selected_models:
                     log.warning("[GUI] Auto-start: no matching models found for usernames")

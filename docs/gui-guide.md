@@ -1014,6 +1014,13 @@ When you pick a check mode on **Select Action**, a **Check options** box with tw
 - `kill -USR1 <pid>` on the command-line daemon starts the next run right away when it is waiting between runs (ignored while a run is in progress). In Docker: `docker kill --signal=USR1 ofscraper-gui`
 - Windows has no equivalent signals; use **Stop Daemon** or Ctrl+C
 
+### Starting with only some creators (`-u`)
+- `ofscraper --gui -u creator1` (or several: `-u creator1,creator2`) loads only those creators, looked up one by one, instead of your whole subscription list. That's much quicker with a long list
+- Select Models shows just those creators, all ticked. The Areas page says *Models loaded: N (named with -u)*, plus any names that found no creator (*not found: …*)
+- **Load All Subscriptions** (next to Reload Models on the Areas page) switches to the whole list for the rest of the session
+- A creator's old name works too: OnlyFans answers it with the current one
+- `-u ALL` loads every subscription, as without `-u`. With action and area flags too, the scrape starts on its own (see [CLI auto-start](#cli-auto-start))
+
 ### CLI auto-start
 - If launched with `ofscraper --gui` together with action, area, and username flags, the GUI wizard is skipped and scraping begins automatically — matching the TUI behavior for scripted/automated workflows
 - User list auto-start: `ofscraper --gui -ul testing -a download -o all` (the option is `-ul` or `--userlist`; `--ul` with two dashes doesn't exist)

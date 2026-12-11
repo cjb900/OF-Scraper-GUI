@@ -676,6 +676,16 @@ class AreaSelectorPage(QWidget):
         self.reload_models_btn.clicked.connect(self._on_reload_models)
         self.reload_models_btn.hide()
 
+        # ofscraper --gui -u name1,name2 loads only those creators; this
+        # switches to the whole subscription list
+        self.load_all_btn = StyledButton("Load All Subscriptions", nav_bar)
+        self.load_all_btn.setToolTip(
+            "Only the creators named on the command line (-u) are loaded.\n"
+            "Load every subscription instead."
+        )
+        self.load_all_btn.clicked.connect(self._on_load_all_subscriptions)
+        self.load_all_btn.hide()
+
         # Save / Reset settings sit next to Back; Next is bottom-right like
         # the other pages, with the model-loading status just before it.
         self.save_settings_btn = StyledButton("Save Settings")
@@ -705,6 +715,8 @@ class AreaSelectorPage(QWidget):
         nav_layout.addWidget(self.retry_models_btn)
         nav_layout.addSpacing(4)
         nav_layout.addWidget(self.reload_models_btn)
+        nav_layout.addSpacing(4)
+        nav_layout.addWidget(self.load_all_btn)
         nav_layout.addSpacing(12)
         nav_layout.addWidget(self.next_btn)
 
@@ -1019,6 +1031,47 @@ class AreaSelectorPage(QWidget):
         except Exception:
             return []
 
+    def _models_loaded_text(self):
+        """Models loaded: N, and with -u, which names found no creator."""
+        text = f"Models loaded: {self._loaded_model_count}"
+        try:
+            from ofscraper.gui.utils import startup_creators
+
+            if not startup_creators.active():
+                return text
+            text += " (named with -u)"
+            missing = startup_creators.unmatched()
+            if missing:
+                try:
+                    from ofscraper.gui.utils.privacy_mode import mask_username
+
+                    missing = [mask_username(n) or n for n in missing]
+                except Exception:
+                    pass
+                text += f"; not found: {', '.join(missing)}"
+        except Exception:
+            pass
+        return text
+
+    def _sync_load_all_button(self):
+        try:
+            from ofscraper.gui.utils import startup_creators
+
+            self.load_all_btn.setVisible(startup_creators.active())
+        except RuntimeError:
+            pass
+        except Exception:
+            self.load_all_btn.hide()
+
+    def _on_load_all_subscriptions(self):
+        """Stop using the -u creators and load every subscription."""
+        from ofscraper.gui.utils import startup_creators
+
+        log.info("[GUI] Loading all subscriptions instead of the creators named with -u")
+        startup_creators.clear()
+        self.load_all_btn.hide()
+        self._on_reload_models()
+
     def _on_reload_models(self):
         """Force a fresh model fetch (uses the userlist already set in args)."""
         self._cancel_models_worker()
@@ -1200,9 +1253,7 @@ class AreaSelectorPage(QWidget):
             # models; another list (or none) loads its creators
             if sorted(self._get_active_userlist()) == getattr(self, "_models_loaded_for", None):
                 try:
-                    self.model_loading_label.setText(
-                        f"Models loaded: {self._loaded_model_count}"
-                    )
+                    self.model_loading_label.setText(self._models_loaded_text())
                     self.next_btn.setEnabled(True)
                 except RuntimeError:
                     pass
@@ -1512,7 +1563,8 @@ class AreaSelectorPage(QWidget):
             self._models_loaded = True
             self.retry_models_btn.hide()
             self.reload_models_btn.show()
-            self.model_loading_label.setText(f"Models loaded: {self._loaded_model_count}")
+            self._sync_load_all_button()
+            self.model_loading_label.setText(self._models_loaded_text())
             self.model_loading_label.show()
             self.next_btn.setEnabled(True)
             try:
@@ -1567,6 +1619,7 @@ class AreaSelectorPage(QWidget):
         self.model_loading_label.setText("Unable to get list of models.")
         self.model_loading_label.show()
         self.retry_models_btn.show()
+        self._sync_load_all_button()
         self.next_btn.setEnabled(False)
 
         from PyQt6.QtCore import QTimer
@@ -1962,3 +2015,16 @@ class AreaSelectorPage(QWidget):
             if model_page and hasattr(model_page, "pre_filter_username"):
                 model_page.pre_filter_username(username)
             parent_stack.setCurrentIndex(1)  # model selector
+            # every creator loaded was named with -u: tick them all (after
+            # the page is shown, which fills its list)
+            try:
+                from ofscraper.gui.utils import startup_creators
+
+                if (
+                    not username
+                    and startup_creators.active()
+                    and hasattr(model_page, "_select_all")
+                ):
+                    model_page._select_all()
+            except Exception:
+                pass

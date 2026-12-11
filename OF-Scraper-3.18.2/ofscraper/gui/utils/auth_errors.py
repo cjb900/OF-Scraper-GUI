@@ -117,6 +117,16 @@ def format_cred_test_failure(exc) -> str:
 def model_load_failure_dialog_text(detail=None) -> tuple[str, str | None]:
     """Main + optional detailed text for Unable to Load Models dialogs."""
     detail_s = str(detail).strip() if detail else ""
+    if CREATORS_NOT_FOUND_PREFIX in detail_s:
+        names = detail_s.split(CREATORS_NOT_FOUND_PREFIX, 1)[1]
+        return (
+            "None of the creators named on the command line (-u) were found:\n"
+            f"{names}\n\n"
+            "Check the spelling, and that you can open their pages on the site. "
+            "To pick from all your subscriptions instead, click "
+            "Load All Subscriptions on the Areas page, or start the GUI without -u.",
+            detail_s,
+        )
     if NETWORK_PROBLEM_PREFIX in detail_s:
         problem = detail_s.split(NETWORK_PROBLEM_PREFIX, 1)[1]
         return (
@@ -153,6 +163,8 @@ def model_load_failure_dialog_text(detail=None) -> tuple[str, str | None]:
 # Marks a model-list failure that is a network or server problem: the model
 # list worker hands its error to the page as text.
 NETWORK_PROBLEM_PREFIX = "Network or server problem: "
+# Marks a model-list failure where none of the -u names found a creator
+CREATORS_NOT_FOUND_PREFIX = "No creators found for: "
 # Test Credentials result when the credentials couldn't be checked at all
 CRED_TEST_UNAVAILABLE = "unavailable"
 

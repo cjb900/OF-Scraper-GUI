@@ -26,6 +26,7 @@ class _Button:
 
 class _Page:
     start_pending_model_load = AreaSelectorPage.start_pending_model_load
+    _models_loaded_text = AreaSelectorPage._models_loaded_text
 
     def __init__(self, loaded_for, now):
         self._current_actions = {"download"}
@@ -89,3 +90,23 @@ def test_select_models_shows_the_creators_loaded_since():
     assert page._manager_names() == set(page._all_models)
     src = __import__("inspect").getsource(ModelSelectorPage.showEvent)
     assert "self._manager_names() != set(self._all_models)" in src
+
+
+def test_creators_named_with_u_say_so(monkeypatch):
+    from types import SimpleNamespace
+
+    from ofscraper.gui.utils import startup_creators
+
+    startup_creators.capture(SimpleNamespace(usernames=["creator_a", "creator_b"]))
+    startup_creators.set_unmatched(["creator_b"])
+    monkeypatch.setattr(
+        "ofscraper.gui.utils.privacy_mode.mask_username", lambda name: name
+    )
+    try:
+        page = _Page(["test"], ["test"])
+        page.start_pending_model_load()
+        assert page.model_loading_label.text == (
+            "Models loaded: 3 (named with -u); not found: creator_b"
+        )
+    finally:
+        startup_creators.clear()

@@ -20,6 +20,7 @@ import threading
 from typing import Any, Iterable, Optional
 
 from ofscraper.gui.utils.auth_errors import (
+    CREATORS_NOT_FOUND_PREFIX,
     NETWORK_PROBLEM_PREFIX,
     network_problem_message,
 )
@@ -452,6 +453,42 @@ def _without_named_creators():
         settings_mod.update_settings()
 
 
+async def _fetch_named(names, fansly: bool):
+    """The creators named with -u, looked up one by one."""
+    if fansly:
+        from ofscraper.sites.fansly import scrape as fansly_scrape
+
+        return await fansly_scrape.get_models(usernames=list(names), userlists=[])
+    import ofscraper.classes.of.models as models
+    import ofscraper.data.api.subscriptions.individual as individual
+
+    raw = individual.get_subscription(accounts=list(names))
+    if asyncio.iscoroutine(raw):
+        raw = await raw
+    return [models.Model(x) for x in (raw or [])]
+
+
+def _check_named(names, data) -> list:
+    """Note the -u names that found no creator; raise when none did."""
+    from ofscraper.gui.utils import startup_creators
+    from ofscraper.utils.username_match import username_key, username_keys
+
+    found = set()
+    for item in data or []:
+        d = item if isinstance(item, dict) else getattr(item, "model", None) or {}
+        found.add(username_key(d.get("username") or d.get("name") or ""))
+        if d.get("id") is not None:
+            found.add(str(d["id"]))
+        found |= username_keys(d.get("looked_up_as"))
+    unmatched = [n for n in names if username_key(n) not in found]
+    startup_creators.set_unmatched(unmatched)
+    if unmatched:
+        log.warning(f"[GUI] Creators named with -u not found: {', '.join(unmatched)}")
+    if not data:
+        raise Exception(f"{CREATORS_NOT_FOUND_PREFIX}{', '.join(unmatched or names)}")
+    return list(data)
+
+
 def _fetch_subscription_models_locked(
     *,
     userlist: Optional[Iterable[str]],
@@ -479,10 +516,20 @@ def _fetch_subscription_models_locked(
 
     ul = [str(u).lower() for u in (userlist or []) if u]
     timeout = float(timeout_sec) if timeout_sec and timeout_sec > 0 else _DEFAULT_TIMEOUT_SEC
+    # ofscraper --gui -u name1,name2: only those creators, looked up one by
+    # one, even with a user list chosen (as -u does on the command line)
+    from ofscraper.gui.utils import startup_creators
 
-    breadcrumb("api_phase_enter", f"mode={'userlist' if ul else 'all_subs'}")
+    named = startup_creators.names()
+
+    mode = "named" if named else "userlist" if ul else "all_subs"
+    breadcrumb("api_phase_enter", f"mode={mode}")
     try:
-        if site_context.is_fansly():
+        if named:
+            breadcrumb("coro_run_start", f"timeout={timeout} named={len(named)}")
+            data = _run_coro(_fetch_named(named, site_context.is_fansly()), timeout)
+            breadcrumb("coro_run_done", f"raw={len(data or [])}")
+        elif site_context.is_fansly():
             # the My lists names from the first page, or every followed and
             # subscribed creator. Passed explicitly: the run's settings can
             # still hold the last scrape's creators (a fetch then returned
@@ -544,6 +591,9 @@ def _fetch_subscription_models_locked(
         if problem:
             raise Exception(f"{NETWORK_PROBLEM_PREFIX}{problem}") from e
         raise Exception(f"Model list fetch failed: {msg}") from e
+
+    if named:
+        data = _check_named(named, data)
 
     breadcrumb("to_dicts_start")
     out = _to_plain_dicts(data)
