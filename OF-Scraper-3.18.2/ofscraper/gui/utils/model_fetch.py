@@ -28,6 +28,12 @@ log = logging.getLogger("shared")
 
 _FETCH_LOCK = threading.RLock()
 _DEFAULT_TIMEOUT_SEC = 180.0
+# Once pages are arriving, the fetch goes on while each page comes within this
+# many seconds of the last: a long subscription list under rate limits (429s,
+# about one page every 2 s) needs far more than the timeout above in all.
+_STALL_SEC = 120.0
+# ... but never longer than this in all
+_MAX_TOTAL_SEC = 1800.0
 _SKIPPED_NAME = "__gui_model_skip__"
 
 _env_lock = threading.Lock()
@@ -255,8 +261,55 @@ def dicts_to_models(dicts: Any) -> list:
     return out
 
 
+class _FetchTimeout(asyncio.TimeoutError):
+    pass
+
+
+async def _watched(coro, timeout: float):
+    """Run *coro*, ending it after *timeout* seconds unless pages are still
+    arriving (fetch_progress.beat()); then it ends after _STALL_SEC with no
+    new page, or after _MAX_TOTAL_SEC in all."""
+    import time
+
+    from ofscraper.utils import fetch_progress
+
+    start = time.monotonic()
+    task = asyncio.ensure_future(coro)
+    try:
+        while True:
+            now = time.monotonic()
+            last = fetch_progress.last_beat()
+            deadline = start + timeout
+            moving = last >= start and _STALL_SEC > 0
+            if moving:
+                deadline = max(deadline, last + _STALL_SEC)
+            if _MAX_TOTAL_SEC > 0:
+                deadline = min(deadline, start + max(_MAX_TOTAL_SEC, timeout))
+            if now >= deadline:
+                break
+            await asyncio.wait({task}, timeout=min(0.1, deadline - now))
+            if task.done():
+                return task.result()
+    except BaseException:
+        task.cancel()
+        raise
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+    elapsed = int(time.monotonic() - start)
+    if not moving:
+        raise _FetchTimeout(f"Model list fetch timed out after {elapsed}s.")
+    if now - last >= _STALL_SEC:
+        raise _FetchTimeout(
+            f"Model list fetch timed out: no new page for {int(_STALL_SEC)}s "
+            f"({elapsed}s in all)."
+        )
+    raise _FetchTimeout(
+        f"Model list fetch timed out after {elapsed}s, still getting pages."
+    )
+
+
 def _run_coro(coro, timeout: float):
-    """Run *coro* on a fresh event loop with a hard timeout.
+    """Run *coro* on a fresh event loop with a timeout (see _watched).
 
     On Windows, prefer ``SelectorEventLoop`` over the default Proactor/IOCP
     loop — Proactor teardown from a QThreadPool worker has hard-crashed Qt's
@@ -274,7 +327,7 @@ def _run_coro(coro, timeout: float):
     try:
         asyncio.set_event_loop(loop)
         breadcrumb("loop_run_start")
-        return loop.run_until_complete(asyncio.wait_for(coro, timeout=timeout))
+        return loop.run_until_complete(_watched(coro, timeout))
     finally:
         breadcrumb("loop_cleanup_start")
         try:
@@ -322,7 +375,10 @@ def fetch_subscription_models(
         "fetch_enter",
         f"userlist={ul_preview!r} timeout={timeout_sec} thread={threading.current_thread().name}",
     )
-    acquired = _FETCH_LOCK.acquire(timeout=max(5.0, float(timeout_sec) + 5.0))
+    # a fetch holding the lock can run up to _MAX_TOTAL_SEC while pages arrive
+    acquired = _FETCH_LOCK.acquire(
+        timeout=max(5.0, float(timeout_sec), _MAX_TOTAL_SEC) + 5.0
+    )
     if not acquired:
         breadcrumb("fetch_lock_timeout")
         raise Exception(
@@ -473,9 +529,10 @@ def _fetch_subscription_models_locked(
             data = _run_coro(_do_fetch_all(), timeout)
             breadcrumb("coro_run_done", f"raw={len(data or [])}")
     except asyncio.TimeoutError as e:
-        breadcrumb("api_timeout", f"after={int(timeout)}s")
+        reason = str(e) or f"Model list fetch timed out after {int(timeout)}s."
+        breadcrumb("api_timeout", reason)
         raise Exception(
-            f"{NETWORK_PROBLEM_PREFIX}Model list fetch timed out after {int(timeout)}s. "
+            f"{NETWORK_PROBLEM_PREFIX}{reason} "
             "Check your network / Dynamic Mode and retry."
         ) from e
     except Exception as e:

@@ -19,6 +19,7 @@ import ofscraper.utils.live.screens as progress_utils
 import ofscraper.utils.live.updater as progress_updater
 import ofscraper.utils.of_env.of_env as of_env
 import ofscraper.utils.settings as settings
+from ofscraper.utils import fetch_progress
 from ofscraper.data.api.common.logs.logs import trace_log_raw, trace_progress_log
 from ofscraper.data.api.tasks import collect_pages
 from ofscraper.utils.context.run_async import run
@@ -131,6 +132,7 @@ async def scrape_for_list(c, offset=0, *, strict=False):
                 if strict and not 200 <= r.status < 300:
                     raise RuntimeError(f"user lists: HTTP {r.status}")
                 data = await r.json_()
+                fetch_progress.beat()
                 out_list = data["list"] or []
                 log.debug(
                     f"offset:{current_offset} -> lists names found {list(map(lambda x:x['name'],out_list))}"
@@ -213,6 +215,7 @@ async def scrape_list_members(c, item, offset=0, *, strict=False):
                     raise RuntimeError(f"user list members: HTTP {r.status}")
                 log_id = f"offset:{current_offset} list:{item.get('name')} =>"
                 data = await r.json_()
+                fetch_progress.beat()
                 users = data.get("list") or []
 
                 log.debug(f"{log_id} -> names found {len(users)}")
