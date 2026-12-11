@@ -22,6 +22,7 @@ from typing import Any, Iterable, Optional
 from ofscraper.gui.utils.auth_errors import (
     CREATORS_NOT_FOUND_PREFIX,
     NETWORK_PROBLEM_PREFIX,
+    USER_LIST_PROBLEM_PREFIX,
     network_problem_message,
 )
 
@@ -453,6 +454,45 @@ def _without_named_creators():
         settings_mod.update_settings()
 
 
+async def _explain_empty_user_lists(lists_mod, names):
+    """The User Lists names loaded no creators: raise saying which names are
+    no list on the account (and what lists there are), or that the lists
+    are empty. Returns when the lists can't be read, or a name is one of
+    ofscraper's own (main / active / expired)."""
+    import ofscraper.utils.of_env.of_env as of_env
+
+    own = {
+        str(of_env.getattr(k) or "").lower()
+        for k in (
+            "OFSCRAPER_RESERVED_LIST",
+            "OFSCRAPER_RESERVED_LIST_ALT",
+            "OFSCRAPER_ACTIVE_LIST",
+            "OFSCRAPER_ACTIVE_LIST_ALT",
+            "OFSCRAPER_EXPIRED_LIST",
+            "OFSCRAPER_EXPIRED_LIST_ALT",
+        )
+    }
+    if any(n in own for n in names):
+        return
+    try:
+        found = await lists_mod.get_lists()
+    except Exception as e:
+        log.debug(f"[GUI model fetch] couldn't read the user lists: {e}")
+        return
+    existing = [str(x.get("name") or "") for x in (found or []) if x.get("name")]
+    keys = {n.lower() for n in existing}
+    missing = [n for n in names if n.lower() not in keys]
+    if missing:
+        log.warning(f"[GUI] No user list named: {', '.join(missing)}")
+        detail = (
+            f"No user list on your account is named: {', '.join(missing)}.\n"
+            f"Your lists: {', '.join(existing) if existing else '(none)'}"
+        )
+    else:
+        detail = f"The user list(s) {', '.join(names)} have no creators in them."
+    raise Exception(f"{USER_LIST_PROBLEM_PREFIX}{detail}")
+
+
 async def _fetch_named(names, fansly: bool):
     """The creators named with -u, looked up one by one."""
     if fansly:
@@ -554,6 +594,8 @@ def _fetch_subscription_models_locked(
                 if asyncio.iscoroutine(raw):
                     raw = await raw
                 breadcrumb("api_userlist_done", f"raw={len(raw or [])}")
+                if not raw:
+                    await _explain_empty_user_lists(_lists_mod, ul)
                 return list(raw or [])
 
             breadcrumb("coro_run_start", f"timeout={timeout}")

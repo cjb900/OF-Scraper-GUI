@@ -117,6 +117,17 @@ def format_cred_test_failure(exc) -> str:
 def model_load_failure_dialog_text(detail=None) -> tuple[str, str | None]:
     """Main + optional detailed text for Unable to Load Models dialogs."""
     detail_s = str(detail).strip() if detail else ""
+    if USER_LIST_PROBLEM_PREFIX in detail_s:
+        problem = detail_s.split(USER_LIST_PROBLEM_PREFIX, 1)[1]
+        return (
+            "Unable to get list of models: the User Lists filter on the first "
+            "page found no creators.\n\n"
+            f"{problem}\n\n"
+            "User Lists takes the names of lists you made on OnlyFans. Leave it "
+            "empty to load all your subscriptions. To load only certain creators, "
+            "start the GUI with -u (for example: ofscraper --gui -u name1,name2).",
+            detail_s,
+        )
     if CREATORS_NOT_FOUND_PREFIX in detail_s:
         names = detail_s.split(CREATORS_NOT_FOUND_PREFIX, 1)[1]
         return (
@@ -163,6 +174,8 @@ def model_load_failure_dialog_text(detail=None) -> tuple[str, str | None]:
 # Marks a model-list failure that is a network or server problem: the model
 # list worker hands its error to the page as text.
 NETWORK_PROBLEM_PREFIX = "Network or server problem: "
+# Marks a model-list failure where the User Lists names loaded no creators
+USER_LIST_PROBLEM_PREFIX = "User list problem: "
 # Marks a model-list failure where none of the -u names found a creator
 CREATORS_NOT_FOUND_PREFIX = "No creators found for: "
 # Test Credentials result when the credentials couldn't be checked at all
