@@ -3229,6 +3229,16 @@ class GUIWorkflow:
 
         args.daemon = self._daemon_enabled
         args.gui = True
+        # options from the command line with no GUI control (they stay in
+        # the run's arguments): say which, so a filter isn't a surprise
+        try:
+            from ofscraper.gui.utils import cli_prefill
+
+            _also = cli_prefill.pass_through_text(privacy=False)
+            if _also:
+                log.info(f"[GUI] {_also}")
+        except Exception:
+            pass
         # Avoid Rich Live / RichHandler console I/O from download worker threads.
         args.no_rich = True
         if "metadata" in self._selected_actions:

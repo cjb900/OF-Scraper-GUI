@@ -473,6 +473,7 @@ class ModelSelectorPage(QWidget):
         if models:
             self._all_models = {m.name: m for m in models}
             self._populate_list(sorted(self._all_models.keys()))
+            self._reapply_filters_if_set()
             self.retry_btn.hide()
             app_signals.status_message.emit(f"Loaded {len(models)} models")
         else:
@@ -676,6 +677,7 @@ class ModelSelectorPage(QWidget):
             if models:
                 self._all_models = {m.name: m for m in models}
                 self._populate_list(sorted(self._all_models.keys()))
+                self._reapply_filters_if_set()
                 app_signals.status_message.emit(f"Loaded {len(models)} models")
             else:
                 self._all_models = {}
@@ -1203,6 +1205,31 @@ class ModelSelectorPage(QWidget):
         self.search_input.clear()
         # Reset filters
         self._reset_filters()
+
+    def _filters_set(self) -> bool:
+        """True when any filter or the sort differs from its default."""
+        return any(
+            (
+                self.renewal_combo.currentIndex(),
+                self.status_combo.currentIndex(),
+                self.promo_combo.currentIndex(),
+                self.free_trial_combo.currentIndex(),
+                self.last_seen_combo.currentIndex(),
+                self.price_min.value() > 0,
+                self.price_max.value() > 0,
+                self.sort_combo.currentIndex(),
+                self.sort_desc_check.isChecked(),
+            )
+        )
+
+    def _reapply_filters_if_set(self):
+        """A newly filled list keeps the filters shown (set by hand or from
+        the command line: --expired-subscription, --sort, ...)."""
+        try:
+            if self._filters_set():
+                self._apply_filters()
+        except Exception as e:
+            log.debug(f"[GUI] Select Models filters not re-applied: {e}")
 
     def _apply_filters(self):
         """Apply filters and re-sort the model list."""

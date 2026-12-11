@@ -151,6 +151,13 @@ class AreaSelectorPage(QWidget):
         subtitle.setProperty("subheading", True)
         layout.addWidget(subtitle)
 
+        # command-line options with no control on this page (cli_prefill)
+        self.cli_note_label = QLabel("")
+        self.cli_note_label.setProperty("muted", True)
+        self.cli_note_label.setWordWrap(True)
+        self.cli_note_label.hide()
+        layout.addWidget(self.cli_note_label)
+
         layout.addSpacing(4)
 
         # Areas group
@@ -994,6 +1001,7 @@ class AreaSelectorPage(QWidget):
 
     def _connect_signals(self):
         app_signals.action_selected.connect(self._on_action_selected)
+        app_signals.privacy_mode_changed.connect(self._refresh_cli_note)
         app_signals.theme_changed.connect(self._apply_theme)
         self.include_text_check.toggled.connect(self._on_include_text_toggled)
         self.text_filename_from_post_check.toggled.connect(
@@ -1030,6 +1038,22 @@ class AreaSelectorPage(QWidget):
             return [u.lower() for u in ul if u and u.lower() not in reserved]
         except Exception:
             return []
+
+    def _refresh_cli_note(self, _privacy=None):
+        """Privacy mode names only the options, not their values."""
+        try:
+            from ofscraper.gui.utils import cli_prefill
+
+            self.set_cli_note(cli_prefill.pass_through_text(privacy=_privacy))
+        except RuntimeError:
+            pass
+        except Exception:
+            pass
+
+    def set_cli_note(self, text):
+        """Show which command-line options apply with no control here."""
+        self.cli_note_label.setText(text or "")
+        self.cli_note_label.setVisible(bool(text))
 
     def _models_loaded_text(self):
         """Models loaded: N, and with -u, which names found no creator."""

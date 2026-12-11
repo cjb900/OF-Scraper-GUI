@@ -113,10 +113,22 @@ class MainWindow(QMainWindow):
         self._navigate("scraper")
         # Startup dialogs: Welcome first (if needed), then missing FFmpeg/CDM — never stack both.
         QTimer.singleShot(250, self._maybe_run_startup_dialogs)
+        # Command-line options set their controls (after the pages restored
+        # their saved settings, so the command line wins at start)
+        QTimer.singleShot(300, self._apply_cli_options)
         # Optional: if CLI args fully specify a scrape run, auto-start in GUI mode.
         QTimer.singleShot(350, self._maybe_autostart_from_cli_args)
         # Quiet GitHub check for a new GUI release (only prompts when there is one).
         QTimer.singleShot(1400, self._maybe_check_for_updates)
+
+    def _apply_cli_options(self):
+        """Set the pages' controls from the command line (--after, -o, -mt, ...)."""
+        try:
+            from ofscraper.gui.utils import cli_prefill
+
+            cli_prefill.apply(self)
+        except Exception as e:
+            log.warning(f"[GUI] Couldn't apply the command-line options: {e}")
 
     def _maybe_autostart_from_cli_args(self):
         """If invoked with --gui and sufficient CLI args, skip the GUI wizard and start scraping.

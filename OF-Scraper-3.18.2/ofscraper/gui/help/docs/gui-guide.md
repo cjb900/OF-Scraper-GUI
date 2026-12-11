@@ -1022,6 +1022,26 @@ When you pick a check mode on **Select Action**, a **Check options** box with tw
 - A creator's old name works too: OnlyFans answers it with the current one
 - `-u ALL` loads every subscription, as without `-u`. With action and area flags too, the scrape starts on its own (see [CLI auto-start](#cli-auto-start))
 
+### Setting GUI options from the command line
+`ofscraper --gui` takes the usual scrape options and sets the matching controls when the window opens, e.g. `ofscraper --gui --after 12/1/2026` starts with **After** ticked and set to 12/1/2026. The command line wins over saved settings at launch; anything you change in the GUI afterwards is what a scrape uses.
+
+| Option | Sets |
+|---|---|
+| `-a` / `--action` | The action on the Action page (`download`, `like`, `unlike`, `like,download`, `unlike,download`) |
+| `-ul` / `--user-list` (`-ml` on Fansly) | **User Lists** on the Action page |
+| `-o` / `--posts`, `-da` / `--download-area`, `-la` / `--like-area` | The **Content Areas** ticked (only those) |
+| `-mt` / `--mediatype` | The **Media Types** ticked (only those) |
+| `-af` / `--after`, `-be` / `--before` | **After** / **Before** dates in the filter panel, as a fixed date |
+| `-q` / `--quality` | Video quality |
+| `-ad` / `--allow-dupes`, `--dry-run`, `-sp` / `--scrape-paid`, `-t` / `--text` | Allow duplicates, Dry run, Scrape paid, Include Post Text |
+| `-d` / `--daemon <minutes>`, `--refresh-users`, `-dp` / `--daemon-ping` | Daemon mode, its interval, refreshing the creator list, the Discord ping |
+| `-dc` / `--discord <level>` | Discord updates and level (needs a webhook in Configuration) |
+| `-ts` / `-es`, `-ro` / `-rf`, `-po` / `-psk`, `-fo` / `-fs`, `-lo` / `-ls` | Select Models filters: Status, Renewal, Promo, Free trial, Last seen |
+| `-cpn` / `--current-price-min`, `-cpm` / `--current-price-max` | Select Models price range |
+| `-st` / `--sort`, `-ds` / `--desc` | Select Models sort order |
+
+Other scrape options (for example `--label`, `--size-max`, `--block-ads`, `--media-id`) have no control in the GUI but still apply to every scrape in the session. The Areas page lists them under its title (*Also from the command line: …*), and the log names them when a scrape starts. With Privacy mode on, the page names only the options, not their values.
+
 ### CLI auto-start
 - If launched with `ofscraper --gui` together with action, area, and username flags, the GUI wizard is skipped and scraping begins automatically — matching the TUI behavior for scripted/automated workflows
 - User list auto-start: `ofscraper --gui -ul testing -a download -o all` (the option is `-ul` or `--userlist`; `--ul` with two dashes doesn't exist)

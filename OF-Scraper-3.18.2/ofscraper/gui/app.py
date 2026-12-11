@@ -499,6 +499,13 @@ def launch_gui(manager=None):
             log.info(f"[GUI] Loading only the creators named with -u: {', '.join(_named)}")
     except Exception as e:
         log.warning(f"[GUI] Couldn't read the -u creators: {e}")
+    # the other command-line options, set on the pages once they're built
+    try:
+        from ofscraper.gui.utils import cli_prefill
+
+        cli_prefill.capture()
+    except Exception as e:
+        log.warning(f"[GUI] Couldn't read the command-line options: {e}")
 
     from ofscraper.gui.main_window import MainWindow
 
