@@ -212,3 +212,23 @@ def test_given_reads_values_as_typed():
         ("after", ["--after=2026-12-01"]),
         ("daemon", ["-d", "-5"]),
     ]
+
+
+@pytest.mark.parametrize("desc, order", [(True, ["d", "b", "a", "e", "c"]), (False, ["c", "e", "a", "b", "d"])])
+def test_price_sort_is_numeric_with_free_creators(qapp, window, desc, order):
+    """A price of 0 used to turn the sort key into "", and the mix of
+    numbers and text fell back to sorting as text (9.99, 9, 50, 19.99, 0)."""
+    from types import SimpleNamespace
+
+    from ofscraper.gui.pages.model_selector_page import SORT_OPTIONS
+
+    page = window.model_page
+    prices = {"a": 9.99, "b": 19.99, "c": 0, "d": 50, "e": 9}
+    loaded = [SimpleNamespace(name=n, active=False, final_current_price=p) for n, p in prices.items()]
+    page.manager = SimpleNamespace(model_manager=SimpleNamespace(all_subs_obj=loaded))
+    page.populate_from_manager()
+    page.sort_combo.setCurrentIndex([k for _, k in SORT_OPTIONS].index("current-price"))
+    page.sort_desc_check.setChecked(desc)
+    page._apply_filters()
+    shown = [page.model_list.item(i).text().split()[0] for i in range(page.model_list.count())]
+    assert shown == order

@@ -101,6 +101,16 @@ SORT_OPTIONS = [
 ]
 
 
+def _sort_value(value):
+    """A sort key that orders numbers as numbers (a price of 0 is still 0,
+    not text) and names as text; missing values sort together, lowest."""
+    if value is None or value == "":
+        return (0, 0.0, "")
+    if isinstance(value, (int, float)):
+        return (1, float(value), "")
+    return (2, 0.0, str(value))
+
+
 class ModelSelectorPage(QWidget):
     """Model/creator selection page with search and filtering.
     Replaces the InquirerPy fuzzy model selector."""
@@ -1320,12 +1330,7 @@ class ModelSelectorPage(QWidget):
             "regular-price": "final_regular_price",
         }
         attr = sort_attr_map.get(sort_key, "name")
-        try:
-            models.sort(
-                key=lambda m: getattr(m, attr, "") or "", reverse=reverse
-            )
-        except TypeError:
-            models.sort(key=lambda m: str(getattr(m, attr, "")), reverse=reverse)
+        models.sort(key=lambda m: _sort_value(getattr(m, attr, None)), reverse=reverse)
 
         # Remember current selections
         selected = set(self._get_selected_names())
