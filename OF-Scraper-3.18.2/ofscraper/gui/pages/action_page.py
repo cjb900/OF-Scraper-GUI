@@ -44,7 +44,7 @@ _ACTION_TIPS = {
     "Download + Like": "Scrape and download content, then also like the posts.",
     "Download + Unlike": "Scrape and download content, then also unlike previously liked posts.",
     "Scrape individual posts by URL or Post ID": (
-        "Download specific posts by providing OnlyFans post URLs or post IDs.\n"
+        "Download specific posts by providing {site} post URLs or post IDs.\n"
         "Model and area selection are skipped — enter URLs directly on the next page.\n"
         "Equivalent to the TUI 'manual --url' command."
     ),
@@ -189,7 +189,11 @@ class ActionPage(QWidget):
             apply_font(radio, "Segoe UI", 13)
             radio.setStyleSheet("QRadioButton { padding: 8px 4px; }")
             radio.setProperty("actions", actions)
-            radio.setToolTip(_ACTION_TIPS.get(label, ""))
+            radio.setToolTip(
+                _ACTION_TIPS.get(label, "").replace(
+                    "{site}", "Fansly" if site_context.is_fansly() else "OnlyFans"
+                )
+            )
             self._button_group.addButton(radio, i)
             layout.addWidget(radio)
             if i == 0:  # "Download content from a user"

@@ -1,4 +1,4 @@
-[🏠 README](../README.md) · [Install](install.md) · [GUI guide](gui-guide.md) · [GUI reference](gui-reference.md) · [Docker](docker.md) · [PostgreSQL](postgresql.md) · [Plugins](plugins.md) · [Versions](versions.md) · [Troubleshooting](troubleshooting.md)
+[🏠 README](../README.md) · [Install](install.md) · [GUI guide](gui-guide.md) · [GUI reference](gui-reference.md) · [Command line](command-line.md) · [Docker](docker.md) · [PostgreSQL](postgresql.md) · [Plugins](plugins.md) · [Versions](versions.md) · [Troubleshooting](troubleshooting.md)
 
 ---
 
@@ -683,10 +683,16 @@ A dedicated action for downloading specific posts without going through model or
 2. On the URL input page, paste one or more post URLs or post IDs — one per line, or comma-separated
 3. Click **▶ Start Scraping**
 
-**Accepted formats:**
+**Accepted formats on OnlyFans:**
 - Full post URL: `https://onlyfans.com/123456789/username`
 - Post ID only: `123456789`
 - Profile URL: `https://onlyfans.com/username` (scrapes all accessible posts for that creator)
+
+**On Fansly** (patch v550 and later):
+- Post link: `https://fansly.com/post/123456789012345678`
+- Post ID only: `123456789012345678`
+
+The creator is found from each post, so posts from several creators can be mixed in one run. Message links and profile links aren't accepted on Fansly.
 
 **Notes:**
 - Model selection and area selection pages are skipped entirely
@@ -1023,7 +1029,7 @@ When you pick a check mode on **Select Action**, a **Check options** box with tw
 - `-u ALL` loads every subscription, as without `-u`. With action and area flags too, the scrape starts on its own (see [CLI auto-start](#cli-auto-start))
 
 ### Setting GUI options from the command line
-`ofscraper --gui` takes the usual scrape options and sets the matching controls when the window opens, e.g. `ofscraper --gui --after 12/1/2026` starts with **After** ticked and set to 12/1/2026. The command line wins over saved settings at launch; anything you change in the GUI afterwards is what a scrape uses.
+`ofscraper --gui` takes the usual scrape options (all of them, with examples: [Command line](command-line.md)) and sets the matching controls when the window opens, e.g. `ofscraper --gui --after 12/1/2026` starts with **After** ticked and set to 12/1/2026. The command line wins over saved settings at launch; anything you change in the GUI afterwards is what a scrape uses.
 
 | Option | Sets |
 |---|---|

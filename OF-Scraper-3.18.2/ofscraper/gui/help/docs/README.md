@@ -20,6 +20,7 @@
   <a href="#quick-start"><b>Get started</b></a> •
   <a href="docs/install.md">Install</a> •
   <a href="docs/gui-guide.md">GUI guide</a> •
+  <a href="docs/command-line.md">Command line</a> •
   <a href="#docker">Docker</a> •
   <a href="docs/plugins.md">Plugins</a> •
   <a href="docs/versions.md">Versions</a> •

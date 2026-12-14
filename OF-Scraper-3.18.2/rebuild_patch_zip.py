@@ -36,6 +36,7 @@ HELP_DOCS = [
     "docs/install.md",
     "docs/gui-guide.md",
     "docs/gui-reference.md",
+    "docs/command-line.md",
     "docs/docker.md",
     "docs/postgresql.md",
     "docs/plugins.md",

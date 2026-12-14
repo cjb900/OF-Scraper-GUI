@@ -104,10 +104,10 @@ def tabs_enabled() -> bool:
 # --- what each site supports ---------------------------------------------------------
 
 # GUI actions that read OnlyFans only: likes, the stories check, purchases of
-# every creator, metadata and manual URLs. The posts, messages and purchased
-# check tables work on Fansly too.
+# every creator and metadata. The posts, messages and purchased check tables
+# and individual posts by link or id work on Fansly too.
 ONLYFANS_ONLY_ACTIONS = frozenset(
-    {"like", "unlike", "story_check", "metadata", "paid_all", "manual_url"}
+    {"like", "unlike", "story_check", "metadata", "paid_all"}
 )
 
 

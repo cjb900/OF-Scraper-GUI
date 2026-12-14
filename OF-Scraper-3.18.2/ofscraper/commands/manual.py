@@ -11,6 +11,7 @@ import ofscraper.data.api.paid as paid
 import ofscraper.data.api.profile as profile
 import ofscraper.db.operations as operations
 import ofscraper.managers.manager as manager
+import ofscraper.sites as sites
 import ofscraper.utils.live.screens as progress_utils
 import ofscraper.utils.live.updater as progress_updater
 import ofscraper.utils.of_env.of_env as of_env
@@ -114,6 +115,8 @@ async def process_urls(urls):
     This version is refactored to be data-driven and reduce repetition.
     """
     out_dict = defaultdict(lambda: {"collection": None})
+    if sites.is_fansly():
+        return await _process_fansly_urls(urls, out_dict)
 
     # Map API types to their corresponding data-fetching functions
     API_MAP = {
@@ -185,6 +188,37 @@ async def process_urls(urls):
                 # Add the fetched post to the collection
                 out_dict[model_id]["collection"].add_posts(value)
 
+    return out_dict
+
+
+async def _process_fansly_urls(urls, out_dict):
+    """Fansly post links and post ids, grouped by creator (see
+    ``ofscraper.sites.fansly.manual``)."""
+    from ofscraper.sites.fansly import manual as fansly_manual
+
+    post_ids = []
+    for url in url_helper(urls):
+        post_id = fansly_manual.post_id(url)
+        if not post_id:
+            log.info(f"Not a Fansly post link or post ID: {url}")
+            continue
+        post_ids.append(post_id)
+    if not post_ids:
+        return out_dict
+
+    with progress_utils.setup_live("api"):
+        progress_updater.activity.update_task(
+            description=f"Getting {len(post_ids)} Fansly post(s)", visible=True
+        )
+        async with manager.Manager.session.aget_ofsession(
+            sem_count=of_env.getattr("API_REQ_CHECK_MAX")
+        ) as c:
+            found = await fansly_manual.posts_by_creator(c, post_ids)
+
+    for model_id, (username, posts) in found.items():
+        collection = PostCollection(username=username, model_id=model_id)
+        collection.add_posts(posts)
+        out_dict[model_id]["collection"] = collection
     return out_dict
 
 

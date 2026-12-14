@@ -51,6 +51,7 @@ DOC_PAGES: list[tuple[str, str]] = [
     ("docs/install.md", "Install"),
     ("docs/gui-guide.md", "GUI guide"),
     ("docs/gui-reference.md", "GUI reference"),
+    ("docs/command-line.md", "Command line"),
     ("docs/docker.md", "Docker"),
     ("docs/postgresql.md", "PostgreSQL"),
     ("docs/plugins.md", "Plugins"),
