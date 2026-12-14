@@ -605,7 +605,7 @@ The usual flow is **Select Action → Select Content Areas & Filters → Select 
 <table>
   <tr>
     <td align="center"><img src="images/Select-Action-OnlyFans.png" width="100%" alt="Select Action on the OnlyFans tab (3.17.1): Download content from a user (with the User Lists box), like/unlike, download + like/unlike, scrape by URL, Update metadata, Download all purchased content, and the Check Modes"><br><em>OnlyFans tab</em></td>
-    <td align="center"><img src="images/Select-Action-Fansly.png" width="100%" alt="Select Action on the Fansly tab: Download content from a user with the My Lists box (lists you made on Fansly), and the Check Modes for timeline/walls posts, messages and paid content; the OnlyFans-only actions are hidden"><br><em>Fansly tab</em></td>
+    <td align="center"><img src="images/Select-Action-Fansly.png" width="100%" alt="Select Action on the Fansly tab: Download content from a user with the My Lists box (lists you made on Fansly), Scrape individual posts by URL or Post ID, and the Check Modes for timeline/walls posts, messages and paid content; the OnlyFans-only actions are hidden"><br><em>Fansly tab</em></td>
   </tr>
 </table>
 
@@ -670,6 +670,11 @@ The Areas and Models pages are skipped; the run starts when you click **Next** (
     </td>
     <td align="center">
       <img src="https://github.com/user-attachments/assets/b8df0702-ff0a-4fd5-98fc-3ab3cf141c42" width="100%" alt="Scrape individual posts by URL or Post ID">
+    </td>
+  </tr>
+  <tr>
+    <td align="center" colspan="2">
+      <img src="images/Scrape-Posts-Fansly.png" width="50%" alt="Scrape by Post URL / ID on the Fansly tab: Fansly post links or post IDs, one per line or comma-separated; the creator is found from each post"><br><em>Fansly tab</em>
     </td>
   </tr>
 </table>
