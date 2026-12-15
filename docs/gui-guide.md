@@ -316,7 +316,7 @@ A saved change applies straight away, including to **Test Credentials** (for exa
 
 </details>
 
-- **Download** — free space minimum, auto-resume, post count limit, media type filter (Images / Audios / Videos / Text); **DRM Duration Match %**, Verify All Integrity, **Save Preview When Photo Is Gone** (off by default: save OnlyFans' smaller preview of a photo whose full-size file is empty), FFmpeg path
+- **Download** — free space minimum, auto-resume, post count limit, media type filter (Images / Audios / Videos / Text); **DRM Duration Match %**, Verify All Integrity, **Save Preview When Photo Is Gone** (save OnlyFans' smaller preview of a photo whose full-size file is empty; on by default from the 3.19.0 patch), **Write .nfo Files for Videos** (3.19.0: an `.nfo` file with the caption, date and creator next to each downloaded video, for Jellyfin, Kodi and Emby), FFmpeg path
   - **DRM Duration Match %** (default **98**) — after remux, rejects truncated/empty files vs expected duration (higher = stricter). DRM merges always use this gate; enable **Verify All Integrity** to apply it to non-DRM media too
   - **FFmpeg Path** — required to merge DRM audio/video and for duration checks. FFmpeg **6 or newer** works (including 8). If you run into issues with a version above **7.1.1**, use **7.1.1**
   - Automatic resilience: stall timeout/retry, stricter `.part` finalize, media/DRM host allowlist (`onlyfans.com` / `cloudfront.net` + **Media Host Suffixes**), paths confined under Save Location
@@ -571,7 +571,7 @@ Open **Manage DBs** and choose the **PostgreSQL creators** tab. It works once th
 
 </details>
 
-The **🧰 Tools** page (3.18.2) runs OF-Scraper's offline tools for the tab's site. They work on your downloads and databases without scraping. Pick a tool, pick a creator if it needs one, and press **Preview** (or **Run** for tools that only report). The output appears in the box below as it runs.
+The **🧰 Tools** page (3.18.2 and later) runs OF-Scraper's tools for the tab's site. They work on your downloads and databases without scraping. Pick a tool, pick a creator if it needs one, and press **Preview** (or **Run** for tools that only report). The output appears in the box below as it runs.
 
 | Tool | What it does | Second button |
 |---|---|---|
@@ -581,12 +581,13 @@ The **🧰 Tools** page (3.18.2) runs OF-Scraper's offline tools for the tab's s
 | **Move files after a username change** (`move_creator_files`) | Lists the files in the folder of a creator's old username | **Move the files** to the current name's folder and update the database |
 | **Find files that overwrote each other** (`recover_collisions`) | Finds downloads that were saved to the same file name, where one replaced the other | **Mark them for download**: the next scrape gets each one again. Writes an undo file |
 | **Show creators' past usernames** (`creator_names`) | Every username each creator account has been seen with | — |
+| **List creators I bought from** (`--list-paid-creators`, 3.19.0, OnlyFans tab only) | Every creator you bought anything from, with their account id and how many posts and messages you bought, expired and deleted accounts included. Reads your purchases from OnlyFans; nothing is downloaded | — |
 
 - Tools that change something only report at first. The second button becomes available after a **Preview** of the same tool and creator, and asks you to confirm
 - The second button is off while this tab is scraping. Make sure no scrape of that creator is running in the other tab or in daemon mode either
 - **Cancel** stops a running tool
 - The creator list comes from the profile's `user_data.db` files, or from PostgreSQL when the tab uses it. **Refresh list** reads it again
-- Each tool runs as `python -m ofscraper <tool>` with this tab's `config.json` and profile; the command is shown at the top of the output and in the log (`[GUI Tools] …`)
+- Each tool runs as `python -m ofscraper <tool>` (**List creators I bought from**: `python -m ofscraper --list-paid-creators`) with this tab's `config.json` and profile; the command is shown at the top of the output and in the log (`[GUI Tools] …`)
 - With Privacy mode on, creator names in the output are masked
 - Every option of each tool: OF-Scraper's `reference/cli.md`
 
@@ -696,8 +697,10 @@ A dedicated action for downloading specific posts without going through model or
 **On Fansly** (patch v550 and later):
 - Post link: `https://fansly.com/post/123456789012345678`
 - Post ID only: `123456789012345678`
+- Conversation (3.19.0 patch): `https://fansly.com/messages/123456789012345678`, every message with that creator, within the **After**/**Before** dates when you set them
+- One message (3.19.0 patch): `https://fansly.com/messages/123456789012345678/123456789012345679`
 
-The creator is found from each post, so posts from several creators can be mixed in one run. Message links and profile links aren't accepted on Fansly.
+The creator is found from each post or conversation, so several creators can be mixed in one run. Profile links aren't accepted on Fansly.
 
 **Notes:**
 - Model selection and area selection pages are skipped entirely

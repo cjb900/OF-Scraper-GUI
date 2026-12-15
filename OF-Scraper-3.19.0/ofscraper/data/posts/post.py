@@ -248,12 +248,20 @@ async def process_pinned_posts(model_id, username, c):
 
 
 @free.space_checker
-async def process_profile(username) -> list:
+async def process_profile(username, model_id=None, c=None) -> list:
     """
     Handles the unique 'singleton' nature of profile media by relying
     on the standardized parse_profile output.
     """
     try:
+        if sites.is_fansly():
+            items = await fansly_scrape.get_profile(model_id, username, c=c)
+            return [
+                posts_.Post(
+                    data, model_id=model_id, username=username, responsetype=profile.API
+                )
+                for data in items
+            ], profile.API
         user_profile = profile.scrape_profile(username)
         if not user_profile:
             return [], profile.API
@@ -566,7 +574,7 @@ async def process_tasks(model_id, username, ele, c=None):
         # These are always scanned because purchased content and profile info
         # remain accessible after expiration.
         if "Profile" in final_post_areas:
-            schedule("Profile", process_profile, username)
+            schedule("Profile", process_profile, username, model_id, c)
         if "Purchased" in final_post_areas:
             schedule("Purchased", process_paid_post, model_id, username, c)
         if "Messages" in final_post_areas:

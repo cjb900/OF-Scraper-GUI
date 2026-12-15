@@ -122,6 +122,7 @@ The main program is `ofscraper` with no command. Without `--action`, `--daemon` 
 | `-dl`, `--download-limit` | Maximum download speed per second | `ofscraper -dl 5MB -a download -u creator_a -o all` | Applies |
 | `-ad`, `--allow-dupes`, `--no-allow-dupes` | Download media that's in several posts once per post, not once | `ofscraper -ad -a download -u creator_a -o all` | Sets **Allow duplicates** |
 | `--skip-purchased-dupes` | With `--allow-dupes`, skip the Purchased copy of media that's also in another post | `ofscraper -ad --skip-purchased-dupes -a download -u creator_a -o all` | Applies |
+| `--nfo` | Write an `.nfo` file (caption, date, creator) next to each downloaded video, for Jellyfin, Kodi and Emby (3.19.0; also `manual`) | `ofscraper --nfo -a download -u creator_a -o all` | Applies (**Write .nfo Files for Videos** in Configuration saves it) |
 
 ### Media filters
 
@@ -170,7 +171,8 @@ The main program is `ofscraper` with no command. Without `--action`, `--daemon` 
 | `-lb`, `--label` | Only posts with this label | `ofscraper -lb vacation -a download -u creator_a -o labels` | Applies |
 | `-mm`, `--mass-only` / `-ms`, `--mass-skip` | Only, or no, mass messages and promos | `ofscraper -ms -a download -u creator_a -o messages` | Applies |
 | `-ok`, `--only-timed` / `-sk`, `--skip-timed` | Only, or no, temporary (timed) posts | `ofscraper -sk -a download -u creator_a -o timeline` | Applies |
-| `-sp`, `--scrape-paid` | Scrape the whole paid content page, all creators (can take a very long time) | `ofscraper -sp -a download` | Sets **Scrape paid** |
+| `-sp`, `--scrape-paid` | Scrape the whole paid content page, all creators (can take a very long time). With `--username` (3.19.0), only those creators' purchases are read | `ofscraper -sp -a download` | Sets **Scrape paid** |
+| `--list-paid-creators` | Print every creator you bought from (OnlyFans), with account id and counts, then exit (3.19.0) | `ofscraper --list-paid-creators` | — (Tools page: **List creators I bought from**) |
 | `-t`, `--text` | Also save post text as `.txt` files | `ofscraper -t -a download -u creator_a -o timeline` | Sets **Include Post Text** |
 | `-tx`, `--text-only` | Save only post text, no media | `ofscraper -tx -a download -u creator_a -o timeline` | Applies |
 
@@ -283,7 +285,7 @@ Download the posts or media at the URLs (or ids) you give.
 
 | Option | What it does | Example |
 |---|---|---|
-| `-u`, `--url` | Post URLs or ids, comma-separated. On Fansly: `https://fansly.com/post/<id>` links or post ids | `ofscraper manual -u https://onlyfans.com/1234567890/creator_a`<br>`ofscraper manual --site fansly -u https://fansly.com/post/123456789012345678` |
+| `-u`, `--url` | Post URLs or ids, comma-separated. On Fansly: `https://fansly.com/post/<id>` links, post ids, and (3.19.0) `https://fansly.com/messages/<conversation>[/<message>]` links | `ofscraper manual -u https://onlyfans.com/1234567890/creator_a`<br>`ofscraper manual --site fansly -u https://fansly.com/post/123456789012345678` |
 | `-f`, `--file` | A file with one URL per line | `ofscraper manual -f ~/urls.txt` |
 | `-fo`, `--force` | Fetch the posts from the API again, not from the cache | `ofscraper manual -fo -u https://onlyfans.com/1234567890/creator_a` |
 

@@ -11,7 +11,7 @@ For testing the GUI. A normal install doesn't have any of this.
 Run the patch with `--testing`:
 
 ```bash
-python patch_ofscraper_3.18.2_gui.py --testing
+python patch_ofscraper_3.19.0_gui.py --testing
 ```
 
 This adds the developer tools on top of the normal patch: a **Test control** button at the top right of the window, beside the OnlyFans and Fansly tabs, and the test control server. Nothing extra is installed from the internet: the server uses only Python's standard library.

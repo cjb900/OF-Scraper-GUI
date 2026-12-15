@@ -2,6 +2,7 @@ import logging
 
 import ofscraper.utils.dates as dates
 import ofscraper.utils.logs.utils.level as log_helpers
+import ofscraper.utils.logs.other as other_logs
 from ofscraper.utils.logs.classes.handlers.text import TextHandler
 from ofscraper.utils.logs.other import add_other_handler
 from ofscraper.utils.logs.stdout import add_stdout_handler
@@ -43,6 +44,8 @@ def get_shared_logger(name=None):
 def clearHandlers(name=None):
     log = logging.getLogger(name or "shared")
     for handler in log.handlers[:]:
+        if type(handler).__name__ in ("GUILogHandler", "_GUILogHandler"):
+            continue
         try:
             log.removeHandler(handler)
             handler.close()
@@ -51,5 +54,7 @@ def clearHandlers(name=None):
 
 
 def resetLogger():
+    other_logs.reset_other_handler()
     dates.resetLogDate()
     get_shared_logger()
+

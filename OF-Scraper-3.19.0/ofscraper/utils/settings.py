@@ -207,6 +207,8 @@ def merged_settings():
     if not naming_check.space_replacer_ok(merged.space_replacer):
         # "/" would make folders, and a backslash or ":" can't be in a name
         merged.space_replacer = " "
+    # replace: a look-alike for each character a file name can't hold
+    merged.forbidden_characters = config_data.get_forbidden_characters()
     merged.text_length = (
         args.textlength
         if args.textlength is not None
@@ -227,6 +229,15 @@ def merged_settings():
     merged.photo_preview_fallback = str(
         config_data.get_photo_preview_fallback()
     ).strip().lower() in ("true", "1")
+    merged.drm_duration_match_threshold = (
+        config_data.get_drm_duration_match_threshold()
+        if hasattr(config_data, "get_drm_duration_match_threshold")
+        else 0.98
+    )
+    # GUI: name text (.txt) files from post caption instead of File Format / post id
+    merged.text_filename_from_post = bool(
+        getattr(args, "text_filename_from_post", False)
+    )
 
     dl_limit = args.download_limit or (
         config_data.get_download_limit()

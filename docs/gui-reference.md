@@ -298,7 +298,7 @@ Each main page has a colored icon next to its label in the sidebar (for example 
 - **Profiles**: Manage profiles (each profile has separate auth + `.data`).
 - **DRM Key Creation**: Automated Widevine L3 key extraction using an Android emulator. Required for scraping DRM-protected content with **Key Mode: manual**.
 - **Manage DBs**: Merge `user_data.db` files, switch to the optional PostgreSQL database (PostgreSQL tab), and see or delete creators in it (PostgreSQL creators tab).
-- **Tools**: OF-Scraper's offline tools: check the setup, check downloaded files, rename files after a format change, and more (see [Tools](#tools-page)).
+- **Tools**: OF-Scraper's tools: check the setup, check downloaded files, rename files after a format change, list the creators you bought from, and more (see [Tools](#tools-page)).
 - **Plugins**: List installed plugins, enable/disable, open the plugins folder. **Load now** / **Unload now** apply without restarting the app.
 - **Help / README**: the GitHub docs inside the app, one page at a time (README, Install, GUI guide, this GUI reference, Docker, PostgreSQL, Plugins, Versions, Troubleshooting, Testing tools). `?` buttons open this reference at their option. Toolbar: **◀ Back** / **Forward ▶**, **Jump to…**, **Find in page**, **Show all pictures**, **Open on GitHub**, **Text size** (**A−** / size / **A+** / **Reset**), **Additional Help**, **Show Welcome**, **About**, **Reload Help**.
 
@@ -812,7 +812,8 @@ These placeholders can be used in **Directory Format** and **File Format**.
 - **Max Post Count (`download_options.max_post_count`)**: Limit posts to scan (0 = unlimited).
 - **Media type filter**: checkboxes for **Images** / **Audios** / **Videos** / **Text** (empty selection is blocked on Save / scrape start).
 - **Verify All Integrity (`download_options.verify_all_integrity`)**: Also integrity-check non-DRM video/audio (DRM merges are always checked).
-- **Save Preview When Photo Is Gone (`download_options.photo_preview_fallback`)**: off by default. Some old OnlyFans photos have an empty full-size file (*the server sent an empty reply (200)*). When the post has no downloaded copy of the photo, save OnlyFans' smaller preview instead (usually 760 px wide), named as the full file plus `_preview`, and count it as downloaded. A photo OnlyFans lists twice, once as an empty copy, never needs it: the empty copy counts as skipped (v540). Env: `OFSC_PHOTO_PREVIEW_FALLBACK=true`.
+- **Save Preview When Photo Is Gone (`download_options.photo_preview_fallback`)**: on by default from the 3.19.0 patch (off before it); a config.json without the key shows it ticked. Some old OnlyFans photos have an empty full-size file (*the server sent an empty reply (200)*). When the post has no downloaded copy of the photo, save OnlyFans' smaller preview instead (usually 760 px wide), named as the full file plus `_preview`, and count it as downloaded. A photo OnlyFans lists twice, once as an empty copy, never needs it: the empty copy counts as skipped (v540). Env: `OFSC_PHOTO_PREVIEW_FALLBACK` (default `true` in 3.19.0).
+- **Write .nfo Files for Videos (`download_options.nfo`)** (3.19.0): off by default. After each creator's downloads, writes an `.nfo` file next to each downloaded video that has none: the post's caption, date and creator, which Jellyfin, Kodi and Emby read. Same as `--nfo` on every run. Env: `OFSC_NFO`.
 - **DRM Duration Match % (`download_options.drm_duration_match_threshold`)**: Post-download quality gate for remuxed media (see below). Default **98**.
 
 #### DRM Duration Match % (what it does)
@@ -1502,7 +1503,7 @@ Open **Manage DBs** and choose the **PostgreSQL creators** tab. It works once th
 <a id="tools-page"></a>
 ## Tools
 
-OF-Scraper's offline tools (since 3.18.1), for the tab's site. They work on your downloads and databases without scraping. Pick a tool, a creator where it needs one, and press **Preview** (or **Run**). The output appears below.
+OF-Scraper's tools (since 3.18.1), for the tab's site. They work on your downloads and databases without scraping. Pick a tool, a creator where it needs one, and press **Preview** (or **Run**). The output appears below.
 
 Tools that change something only report at first. Their second button (**Mark missing as not downloaded**, **Rename the files**, ...) is available after a preview of the same tool and creator, and not while a scrape is running. Make sure no scrape of that creator is running in either tab, daemon mode included. **Cancel** stops a tool.
 
@@ -1512,6 +1513,7 @@ Tools that change something only report at first. Their second button (**Mark mi
 - **Move files after a username change** (`move_creator_files`): moves a creator's files from an old name's folder to the current one.
 - **Find files that overwrote each other** (`recover_collisions`): finds downloads saved to the same name; Apply marks them for download again.
 - **Show creators' past usernames** (`creator_names`): every name each creator has been seen with.
+- **List creators I bought from** (`--list-paid-creators`, 3.19.0, OnlyFans tab only): every creator you bought anything from, with their account id and the number of posts and messages bought, expired and deleted accounts included. It reads your purchases from OnlyFans; nothing is downloaded or changed. Runs as `python -m ofscraper --list-paid-creators --site onlyfans` with the tab's config and profile.
 
 The creator list comes from the profile's `user_data.db` files, or from PostgreSQL when the tab uses it (**Refresh list** reads it again). Each tool's full options are in OF-Scraper's `reference/cli.md`.
 
@@ -1601,8 +1603,10 @@ specific posts without selecting a creator.
 **On Fansly** (patch v550 and later):
 - Post link: `https://fansly.com/post/123456789012345678`
 - Post ID only: `123456789012345678`
+- Conversation (3.19.0 patch): `https://fansly.com/messages/123456789012345678`, every message with that creator, within the **After**/**Before** dates when you set them
+- One message (3.19.0 patch): `https://fansly.com/messages/123456789012345678/123456789012345679`
 
-The creator is found from each post, so posts from several creators can be mixed in one run. Message links and profile links aren't accepted on Fansly.
+The creator is found from each post or conversation, so several creators can be mixed in one run. Profile links aren't accepted on Fansly.
 
 **Notes:**
 - This is equivalent to the TUI command `ofscraper manual --url <url>`

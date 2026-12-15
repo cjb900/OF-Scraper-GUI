@@ -39,11 +39,16 @@ def manual_download(urls=None):
 
     Without ``--site``, the site is the one the links are for (see
     ``site_from_links``), for this download only.
+
+    Returns the processed ``url_dicts`` mapping (model_id → collection data)
+    so GUI callers can populate the results table / summary. Returns ``{}``
+    when nothing was processed.
     """
     allow_manual_dupes()
     with site_from_links(urls) as usable:
         if usable:
-            _manual_download(urls)
+            return _manual_download(urls)
+    return {}
 
 
 def _manual_download(urls=None):
@@ -51,13 +56,13 @@ def _manual_download(urls=None):
         network.check_cdm()
         log = logging.getLogger("shared")
         if not check_site_urls(urls):
-            return
+            return {}
         check_auth()
 
         url_dicts = process_urls(urls)
         if not url_dicts:
             log.info("No valid data found from the provided URLs.")
-            return
+            return {}
 
         with progress_utils.setup_live("manual"):
             # Consolidate media and posts from all processed collections
@@ -76,7 +81,7 @@ def _manual_download(urls=None):
 
             if not all_media and not all_posts:
                 log.info("No media or posts were found to process.")
-                return
+                return url_dicts
             # Set user data for models that will be processed
             set_user_data(url_dicts)
 
@@ -112,6 +117,7 @@ def _manual_download(urls=None):
             )
             after_download_action_script(username, media)
         final_action()
+        return url_dicts
 
     except Exception as e:
         log.traceback_(e)

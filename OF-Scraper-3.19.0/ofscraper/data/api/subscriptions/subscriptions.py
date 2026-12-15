@@ -17,6 +17,7 @@ from urllib.parse import parse_qs, urlsplit
 import ofscraper.data.api.subscriptions.common as common
 import ofscraper.managers.manager as manager
 import ofscraper.utils.of_env.of_env as of_env
+from ofscraper.utils import fetch_progress
 from ofscraper.utils.context.run_async import run
 from ofscraper.utils.live.updater import userlist
 
@@ -152,6 +153,7 @@ async def _scrape_subscriptions(c, endpoint_key, label, offset=0, *, strict=Fals
                     break
 
                 response = await r.json_()
+                fetch_progress.beat()
                 subscriptions = response.get("list", [])
 
                 if subscriptions:

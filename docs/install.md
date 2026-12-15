@@ -33,7 +33,7 @@ Check this **before** installing or patching. Unsupported or untested platforms 
 ### Python version
 
 - Python **3.11** and **3.12** are supported
-- Newer versions also work. The patch script installs OF-Scraper with Python 3.12 (through uv or pipx, which download it if it isn't installed) on **Python 3.15+** with the 3.17.1 and later patches (3.18.2 included), and on **Python 3.13+** with the 3.14.7 patch
+- Newer versions also work. The patch script installs OF-Scraper with Python 3.12 (through uv or pipx, which download it if it isn't installed) on **Python 3.15+** with the 3.17.1 and later patches (3.19.0 included), and on **Python 3.13+** with the 3.14.7 patch
 - **If you run into issues with a newer Python version, use Python [3.11.6](https://www.python.org/downloads/release/python-3116/)** (recommended)
 - Python below 3.11 is **not supported**
 
@@ -75,52 +75,52 @@ The Docker image already includes them.
 
 ## Running the patch script
 
-Download the patch script for your OF-Scraper version from the repository root and run it with Python. Use `patch_ofscraper_3.18.2_gui.py` (recommended: OnlyFans and Fansly) unless you need to stay on OF-Scraper 3.14.7 (`patch_ofscraper_3.14.7_gui.py`, OnlyFans only). If OF-Scraper isn't installed yet, the script offers to install it ([see below](#if-of-scraper-is-not-detected)).
+Download the patch script for your OF-Scraper version from the repository root and run it with Python. Use `patch_ofscraper_3.19.0_gui.py` (recommended: OnlyFans and Fansly) unless you need to stay on OF-Scraper 3.14.7 (`patch_ofscraper_3.14.7_gui.py`, OnlyFans only). If OF-Scraper isn't installed yet, the script offers to install it ([see below](#if-of-scraper-is-not-detected)).
 
 **Updating:** to move to a newer GUI patch, download the new script and run it again. It replaces the patched files and makes a fresh backup first. With the 3.17.1 and later patches you can also update from inside the GUI ([see below](#updating-from-the-gui-update-now)).
 
 ```bash
 # Basic usage — auto-detect and patch (replace version number as needed)
-python patch_ofscraper_3.18.2_gui.py
+python patch_ofscraper_3.19.0_gui.py
 
 # Skip confirmation prompt
-python patch_ofscraper_3.18.2_gui.py -y
+python patch_ofscraper_3.19.0_gui.py -y
 
-# Force-reinstall ofscraper 3.18.2 and all GUI dependencies, then patch
-python patch_ofscraper_3.18.2_gui.py --force
+# Force-reinstall ofscraper 3.19.0 and all GUI dependencies, then patch
+python patch_ofscraper_3.19.0_gui.py --force
 
 # Force-reinstall ofscraper only (skip GUI dependency reinstall)
-python patch_ofscraper_3.18.2_gui.py --force --skip-deps
+python patch_ofscraper_3.19.0_gui.py --force --skip-deps
 
 # Dry run — see what would happen without making changes
-python patch_ofscraper_3.18.2_gui.py --dry-run
+python patch_ofscraper_3.19.0_gui.py --dry-run
 
 # Specify install path manually
-python patch_ofscraper_3.18.2_gui.py --target /path/to/site-packages/ofscraper
+python patch_ofscraper_3.19.0_gui.py --target /path/to/site-packages/ofscraper
 
 # Skip PyQt6 installation (if already installed)
-python patch_ofscraper_3.18.2_gui.py --skip-pyqt6
+python patch_ofscraper_3.19.0_gui.py --skip-pyqt6
 
 # Restore original files from backup
-python patch_ofscraper_3.18.2_gui.py --restore /path/to/backup
+python patch_ofscraper_3.19.0_gui.py --restore /path/to/backup
 ```
 
-The same flags apply to `patch_ofscraper_3.14.7_gui.py`. The older `patch_ofscraper_3.14.5_gui.py`, `patch_ofscraper_3.14.3_gui.py` and `patch_ofscraper_3.12.9_gui.py` take them too, except `--force` (3.14.7 from `v409`, and 3.17.1 and later). Those three patches have not been updated and may not work properly; new work goes into the 3.18.2 patch (see [Versions](versions.md)). The 3.18.2 patch also takes `--testing`, which adds the test control tools ([Testing tools](testing-tools.md)).
+The same flags apply to `patch_ofscraper_3.14.7_gui.py`. The older `patch_ofscraper_3.14.5_gui.py`, `patch_ofscraper_3.14.3_gui.py` and `patch_ofscraper_3.12.9_gui.py` take them too, except `--force` (3.14.7 from `v409`, and 3.17.1 and later). Those three patches have not been updated and may not work properly; new work goes into the 3.19.0 patch (see [Versions](versions.md)). The 3.18.2 and 3.19.0 patches also take `--testing`, which adds the test control tools ([Testing tools](testing-tools.md)).
 
-### Upgrading from an older OF-Scraper (3.14.7, 3.17.1, 3.18.0 or 3.18.1 → 3.18.2)
+### Upgrading from an older OF-Scraper (3.14.7, 3.17.1 or 3.18.x → 3.19.0)
 
-Run the 3.18.2 patch script the same way. When it finds an older OF-Scraper (3.14.7, the `ofscraper-community` 3.16.x package, 3.17.1, 3.18.0 or 3.18.1) it asks:
+Run the 3.19.0 patch script the same way. When it finds an older OF-Scraper (3.14.7, the `ofscraper-community` 3.16.x package, 3.17.1, or 3.18.0 to 3.18.2) it asks:
 
 ```
 Installed ofscraper version: 3.14.7
-This patch is designed for ofscraper 3.18.2.
+This patch is designed for ofscraper 3.19.0.
 It can't be applied to 3.14.7: ofscraper would no longer start.
 
-Upgrade ofscraper to 3.18.2 now? (yes/no):
+Upgrade ofscraper to 3.19.0 now? (yes/no):
 ```
 
-- **yes** upgrades OF-Scraper with the method it was installed with (pip, pipx or uv), then patches it. A pipx install is upgraded inside its existing venv, so the GUI packages stay. An `ofscraper-community` package is removed first, because 3.18.2 is published as `ofscraper`. A PostgreSQL driver you installed is kept.
-- **no** stops without changing anything: a 3.18.2 patch on an older series would leave OF-Scraper unable to start. (From an older 3.18 version, 3.18.0 or 3.18.1, **no** asks whether to patch without upgrading; upgrading is recommended.)
+- **yes** upgrades OF-Scraper with the method it was installed with (pip, pipx or uv), then patches it. A pipx install is upgraded inside its existing venv, so the GUI packages stay. An `ofscraper-community` package is removed first, because 3.19.0 is published as `ofscraper`. A PostgreSQL driver you installed is kept.
+- **no** stops without changing anything: a 3.19.0 patch on an older series (3.18.x included) would leave OF-Scraper unable to start.
 - Your config, login, profiles and databases are kept. If the upgrade fails, nothing is patched and your old version is left as it was.
 
 Coming from 3.14.7, the first time the GUI starts after the upgrade, the **OnlyFans** tab may ask about your downloads. If your OnlyFans Save Location is still the default (`~/Data/ofscraper`) and creator folders are saved there, it offers to move them into `~/Data/ofscraper/OnlyFans` (next to Fansly's `Fansly` folder) and updates the download paths in the databases, or to keep them where they are. With nothing saved yet it switches quietly. A Save Location you set yourself is never changed.
@@ -129,7 +129,7 @@ Coming from 3.14.7, the first time the GUI starts after the upgrade, the **OnlyF
 
 If OF-Scraper or the GUI won't start after an interrupted or failed install, or after patching, `--force` rebuilds it from scratch and then patches it:
 
-- **ofscraper** (3.18.2, 3.17.1 or 3.14.7, whichever the script is for) is reinstalled with all of its dependencies, using the same method it was installed with:
+- **ofscraper** (3.19.0, 3.18.2, 3.17.1 or 3.14.7, whichever the script is for) is reinstalled with all of its dependencies, using the same method it was installed with:
   - **uv:** `uv tool install --force --reinstall`, with the GUI packages listed so they are not dropped
   - **pipx:** `pipx uninstall ofscraper`, then a fresh `pipx install`, so the whole venv is new
   - **pip:** `pip install --upgrade --force-reinstall`
@@ -160,7 +160,7 @@ With the 3.17.1 and later patches the GUI checks this repository's GitHub releas
 - **About → Include testing builds** (off by default) also offers builds from the `testing` branch. They're for trying fixes before a release and may have bugs.
 
 The downloaded script is kept in the `gui_updates` folder in your config folder.
-> **Note:** If you run the patch script from inside a source directory (e.g. `OF-Scraper-3.18.2/`), use `python -m ofscraper --gui` from a different directory (e.g. your home directory) to ensure the installed version is used rather than the local source files.
+> **Note:** If you run the patch script from inside a source directory (e.g. `OF-Scraper-3.19.0/`), use `python -m ofscraper --gui` from a different directory (e.g. your home directory) to ensure the installed version is used rather than the local source files.
 
 ## How it detects your installation
 
