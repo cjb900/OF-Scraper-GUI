@@ -1,5 +1,9 @@
-"""Tools page: ofscraper's offline tools (doctor, verify, rename_to_format,
-move_creator_files, recover_collisions, creator_names) for this tab's site.
+"""Tools page: ofscraper's tools (doctor, verify, rename_to_format,
+move_creator_files, recover_collisions, list_paid_creators, stash_sync,
+creator_names) for this tab's site.
+
+A tool's text settings (the Stash address, key and path maps) are kept in
+this tab's gui_settings.json under ``tool_fields``.
 
 A tool that changes something runs as a preview first; Apply (after a
 preview of the same tool and creator, and with no scrape running) runs it
@@ -15,8 +19,10 @@ from PyQt6.QtGui import QFont
 from PyQt6.QtWidgets import (
     QCheckBox,
     QComboBox,
+    QFormLayout,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QMessageBox,
     QPlainTextEdit,
     QVBoxLayout,
@@ -51,6 +57,8 @@ class ToolsPage(QWidget):
         self._scraping = False
         self._creators: list[tr.Creator] = []
         self._option_boxes: dict[str, QCheckBox] = {}
+        self._field_widgets: dict = {}
+        self._choices: list[tr.Creator] = []  # what the creator box lists
         self._setup_ui()
         app_signals.scrape_started.connect(lambda: self._set_scraping(True))
         app_signals.scraping_finished.connect(lambda: self._set_scraping(False))
@@ -132,7 +140,63 @@ class ToolsPage(QWidget):
 
     def _creator(self) -> tr.Creator | None:
         i = self.creator_combo.currentIndex()
-        return self._creators[i] if 0 <= i < len(self._creators) else None
+        return self._choices[i] if 0 <= i < len(self._choices) else None
+
+    def _fill_creator_combo(self):
+        """The creators, after "All creators" for a tool that can do everyone."""
+        self._choices = ([tr.ALL_CREATORS] if self._tool().all_creators else []) + list(self._creators)
+        current = self.creator_combo.currentText()
+        self.creator_combo.blockSignals(True)
+        self.creator_combo.clear()
+        for c in self._choices:
+            self.creator_combo.addItem(c.name)
+        if current:
+            i = self.creator_combo.findText(current)
+            if i >= 0:
+                self.creator_combo.setCurrentIndex(i)
+        self.creator_combo.blockSignals(False)
+
+    # --- a tool's text settings (tool_fields) ---------------------------------------
+
+    @staticmethod
+    def _saved_fields(tool_id) -> dict:
+        try:
+            from ofscraper.gui.utils.gui_settings import load_gui_settings
+
+            saved = (load_gui_settings().get("tool_fields") or {}).get(tool_id) or {}
+            return dict(saved) if isinstance(saved, dict) else {}
+        except Exception:
+            return {}
+
+    def _field_values(self) -> dict:
+        out = {}
+        for key, w in self._field_widgets.items():
+            out[key] = w.toPlainText() if isinstance(w, QPlainTextEdit) else w.text()
+        return {k: v.strip() for k, v in out.items()}
+
+    def _save_fields(self):
+        if not self._field_widgets:
+            return
+        try:
+            from ofscraper.gui.utils.gui_settings import load_gui_settings, save_gui_settings
+
+            gs = load_gui_settings()
+            fields = gs.get("tool_fields") if isinstance(gs.get("tool_fields"), dict) else {}
+            fields[self._tool().id] = self._field_values()
+            gs["tool_fields"] = fields
+            save_gui_settings(gs)
+        except Exception as e:
+            log.warning(f"[GUI Tools] Couldn't save the tool's settings: {e}")
+
+    def _extra_environment(self) -> dict:
+        """The tool's settings that go in its environment. Check my setup gets
+        the Stash ones, so Also test the login checks Stash too."""
+        tool = self._tool()
+        if tool.fields:
+            return tr.tool_environment(tool.id, self._field_values())
+        if tool.id == "doctor":
+            return tr.tool_environment("stash_sync", self._saved_fields("stash_sync"))
+        return {}
 
     def _postgres(self) -> bool:
         try:
@@ -164,19 +228,12 @@ class ToolsPage(QWidget):
                 self._creators = tr.local_creators(pg.default_data_folder())
         except Exception as e:
             self._say(f"Couldn't list the creators: {e}")
-        current = self.creator_combo.currentText()
-        self.creator_combo.blockSignals(True)
-        self.creator_combo.clear()
-        for c in self._creators:
-            self.creator_combo.addItem(c.name)
-        if current:
-            i = self.creator_combo.findText(current)
-            if i >= 0:
-                self.creator_combo.setCurrentIndex(i)
-        self.creator_combo.blockSignals(False)
+        self._fill_creator_combo()
         self._update_buttons()
 
     def _on_tool_changed(self, *_):
+        if self._field_widgets:
+            self._save_fields()  # the tool being left
         tool = self._tool()
         what = tool.what
         if self._postgres() and not tool.postgres:
@@ -187,13 +244,40 @@ class ToolsPage(QWidget):
         while self.options_row.count():
             item = self.options_row.takeAt(0)
             if item.widget():
+                # hidden now: deleteLater waits for the event loop, and until
+                # then the old tool's box showed over the new tool's fields
+                item.widget().hide()
                 item.widget().deleteLater()
         self._option_boxes = {}
+        self._field_widgets = {}
+        if tool.fields:
+            box = QWidget()
+            form = QFormLayout(box)
+            form.setContentsMargins(0, 0, 0, 0)
+            saved = self._saved_fields(tool.id)
+            for f in tool.fields:
+                if f.kind == "lines":
+                    w = QPlainTextEdit()
+                    w.setPlainText(str(saved.get(f.key) or ""))
+                    w.setFixedHeight(64)
+                else:
+                    w = QLineEdit(str(saved.get(f.key) or ""))
+                    if f.kind == "secret":
+                        w.setEchoMode(QLineEdit.EchoMode.Password)
+                    w.editingFinished.connect(self._save_fields)
+                w.setPlaceholderText(f.placeholder)
+                w.setToolTip(f.tooltip)
+                label = QLabel(f"{f.label}:")
+                label.setToolTip(f.tooltip)
+                form.addRow(label, w)
+                self._field_widgets[f.key] = w
+            self.options_row.addWidget(box)
         for flag, label, tip in tool.options:
             box = QCheckBox(label)
             box.setToolTip(tip)
             self.options_row.addWidget(box)
             self._option_boxes[flag] = box
+        self._fill_creator_combo()
         self.preview_btn.setText("Preview" if tool.can_apply else "Run")
         self.apply_btn.setText(tool.apply_label)
         self.apply_btn.setVisible(tool.can_apply)
@@ -252,6 +336,7 @@ class ToolsPage(QWidget):
             data_dir=pg.default_data_folder(),
             apply=apply,
             options=options,
+            fields=self._field_values(),
         )
 
     def _run(self, apply):
@@ -283,7 +368,10 @@ class ToolsPage(QWidget):
 
         proc = QProcess(self)
         env = QProcessEnvironment()
-        for k, v in pg.command_environment(pg.active_url() if self._postgres() else None).items():
+        self._save_fields()
+        run_env = pg.command_environment(pg.active_url() if self._postgres() else None)
+        run_env.update(self._extra_environment())
+        for k, v in run_env.items():
             env.insert(k, v)
         proc.setProcessEnvironment(env)
         proc.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)

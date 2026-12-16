@@ -112,6 +112,71 @@ def test_a_tool_runs_the_way_the_page_starts_it(tmp_path):
     assert "PASS" in done.stdout
 
 
+# --- Sync to Stash (3.19.0's stash_sync) -------------------------------------------
+
+STASH = {"url": "http://stash:9999/graphql", "api_key": "secret-key", "path_map": "D:\\OnlyFans=/data\n\n /mnt/a=/b \n"}
+
+
+def test_stash_sync_for_everyone_reads_the_tabs_data_folder():
+    cmd = tr.build_command(
+        "stash_sync", python=PY, site="onlyfans", creator=tr.ALL_CREATORS,
+        data_dir="/p/.data", fields=STASH, options=["--organized", "--bogus"],
+    )
+    assert cmd == PY + [
+        "-m", "ofscraper", "stash_sync", "/p/.data",
+        "--path-map", "D:\\OnlyFans=/data", "--path-map", "/mnt/a=/b", "--organized",
+    ]
+    # the key and the address go in the environment, never on the command line
+    assert "secret-key" not in " ".join(cmd)
+    assert tr.tool_environment("stash_sync", STASH) == {
+        "STASH_URL": "http://stash:9999/graphql", "STASH_API_KEY": "secret-key",
+    }
+    assert tr.tool_environment("stash_sync", {"url": " ", "api_key": ""}) == {}
+
+
+def test_stash_sync_for_one_creator_and_with_postgres():
+    alice = tr.Creator("alice", "/p/.data/1/user_data.db")
+    assert tr.build_command("stash_sync", python=PY, site="fansly", creator=alice, apply=True) == \
+        PY + ["-m", "ofscraper", "stash_sync", "/p/.data/1/user_data.db", "--apply"]
+    assert tr.build_command(
+        "stash_sync", python=PY, site="fansly", creator=tr.Creator("alice"), postgres=True
+    ) == PY + ["-m", "ofscraper", "stash_sync", "--postgres", "--site", "fansly", "--creator", "alice"]
+    assert tr.build_command(
+        "stash_sync", python=PY, site="onlyfans", creator=tr.ALL_CREATORS, postgres=True
+    ) == PY + ["-m", "ofscraper", "stash_sync", "--postgres", "--site", "onlyfans"]
+    with pytest.raises(ValueError):
+        tr.build_command("stash_sync", python=PY, site="onlyfans", creator=tr.ALL_CREATORS)
+    with pytest.raises(ValueError, match="LOCAL=STASH"):
+        tr.build_command(
+            "stash_sync", python=PY, site="onlyfans", creator=alice, fields={"path_map": "/no/equals"}
+        )
+
+
+def test_stash_sync_commands_parse(tmp_path):
+    # every flag the page builds is one stash_sync takes
+    import ofscraper.commands.stash_sync as stash_sync
+
+    seen = {}
+    real_sync = stash_sync.sync
+
+    def fake_sync(paths, client, **kw):
+        seen.update(kw, paths=paths, url=client.url if hasattr(client, "url") else None)
+        return {}
+
+    cmd = tr.build_command(
+        "stash_sync", python=PY, site="onlyfans", creator=tr.ALL_CREATORS, data_dir=str(tmp_path),
+        fields=STASH, options=["--scan", "--organized", "--no-tags"], apply=True,
+    )
+    stash_sync.sync = fake_sync
+    try:
+        assert stash_sync.main(cmd[cmd.index("stash_sync") + 1:]) == 0
+    finally:
+        stash_sync.sync = real_sync
+    assert seen["paths"] == [str(tmp_path)] and seen["apply"] and seen["do_scan"]
+    assert seen["organized"] and seen["tags"] is False
+    assert seen["mappings"] == [("D:\\OnlyFans", "/data"), ("/mnt/a", "/b")]
+
+
 QtWidgets = pytest.importorskip("PyQt6.QtWidgets")
 
 
@@ -198,3 +263,54 @@ def test_a_daemon_run_is_never_a_dry_run():
     src = inspect.getsource(wf)
     i = src.index("args.dry_run = (")
     assert "and not self._daemon_enabled" in src[i:i + 200]
+
+
+@pytest.fixture
+def stash_page(qapp, monkeypatch, tmp_path):
+    from ofscraper.gui.pages import tools_page
+    from ofscraper.gui.utils import gui_settings
+
+    store = {}
+    monkeypatch.setattr(gui_settings, "load_gui_settings", lambda: dict(store))
+    monkeypatch.setattr(gui_settings, "save_gui_settings", lambda d, **k: store.update(d) or True)
+    monkeypatch.setattr(tools_page.ToolsPage, "_postgres", lambda self: False)
+    monkeypatch.setattr(tr, "local_creators", lambda folder: [tr.Creator("alice", "/d/1/user_data.db")])
+    page = tools_page.ToolsPage()
+    page.refresh_creators()
+    page.tool_combo.setCurrentIndex(page.tool_combo.findData("stash_sync"))
+    page.store = store
+    return page
+
+
+def test_stash_sync_page_offers_everyone_and_keeps_the_settings(stash_page, monkeypatch):
+    page = stash_page
+    combo = page.creator_combo
+    assert [combo.itemText(i) for i in range(combo.count())] == ["All creators", "alice"]
+    # the creator chosen for the last tool stays chosen
+    assert page._creator().name == "alice"
+    combo.setCurrentIndex(0)
+    assert page._creator().everyone
+    key = page._field_widgets["api_key"]
+    assert key.echoMode() == QtWidgets.QLineEdit.EchoMode.Password
+    page._field_widgets["url"].setText("http://stash:9999/graphql")
+    key.setText("secret-key")
+    page._field_widgets["path_map"].setPlainText("/a=/b")
+    page._save_fields()
+    assert page.store["tool_fields"]["stash_sync"] == {
+        "url": "http://stash:9999/graphql", "api_key": "secret-key", "path_map": "/a=/b",
+    }
+    # another tool has no creator choice for everyone
+    page.tool_combo.setCurrentIndex(page.tool_combo.findData("verify"))
+    assert [combo.itemText(i) for i in range(combo.count())] == ["alice"]
+    assert not page._field_widgets
+    # back again: the saved values are shown
+    page.tool_combo.setCurrentIndex(page.tool_combo.findData("stash_sync"))
+    assert page._field_widgets["url"].text() == "http://stash:9999/graphql"
+    assert page._field_widgets["path_map"].toPlainText() == "/a=/b"
+
+
+def test_check_my_setup_gets_the_stash_settings(stash_page):
+    page = stash_page
+    page.store["tool_fields"] = {"stash_sync": {"url": "http://s/graphql", "api_key": "k"}}
+    page.tool_combo.setCurrentIndex(page.tool_combo.findData("doctor"))
+    assert page._extra_environment() == {"STASH_URL": "http://s/graphql", "STASH_API_KEY": "k"}

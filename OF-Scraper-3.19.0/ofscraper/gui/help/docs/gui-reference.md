@@ -298,7 +298,7 @@ Each main page has a colored icon next to its label in the sidebar (for example 
 - **Profiles**: Manage profiles (each profile has separate auth + `.data`).
 - **DRM Key Creation**: Automated Widevine L3 key extraction using an Android emulator. Required for scraping DRM-protected content with **Key Mode: manual**.
 - **Manage DBs**: Merge `user_data.db` files, switch to the optional PostgreSQL database (PostgreSQL tab), and see or delete creators in it (PostgreSQL creators tab).
-- **Tools**: OF-Scraper's tools: check the setup, check downloaded files, rename files after a format change, list the creators you bought from, and more (see [Tools](#tools-page)).
+- **Tools**: OF-Scraper's tools: check the setup, check downloaded files, rename files after a format change, list the creators you bought from, sync to Stash, and more (see [Tools](#tools-page)).
 - **Plugins**: List installed plugins, enable/disable, open the plugins folder. **Load now** / **Unload now** apply without restarting the app.
 - **Help / README**: the GitHub docs inside the app, one page at a time (README, Install, GUI guide, this GUI reference, Docker, PostgreSQL, Plugins, Versions, Troubleshooting, Testing tools). `?` buttons open this reference at their option. Toolbar: **◀ Back** / **Forward ▶**, **Jump to…**, **Find in page**, **Show all pictures**, **Open on GitHub**, **Text size** (**A−** / size / **A+** / **Reset**), **Additional Help**, **Show Welcome**, **About**, **Reload Help**.
 
@@ -1514,6 +1514,7 @@ Tools that change something only report at first. Their second button (**Mark mi
 - **Find files that overwrote each other** (`recover_collisions`): finds downloads saved to the same name; Apply marks them for download again.
 - **Show creators' past usernames** (`creator_names`): every name each creator has been seen with.
 - **List creators I bought from** (`--list-paid-creators`, 3.19.0, OnlyFans tab only): every creator you bought anything from, with their account id and the number of posts and messages bought, expired and deleted accounts included. It reads your purchases from OnlyFans; nothing is downloaded or changed. Runs as `python -m ofscraper --list-paid-creators --site onlyfans` with the tab's config and profile.
+- **Sync to Stash** (`stash_sync`, 3.19.0): fills Stash with the creators, studio, dates, captions, links and tags of the downloads, for one creator or **All creators** (the tab's `.data` folder, or `--postgres --site` with PostgreSQL). **Write to Stash** applies it after a preview; nothing already set in Stash is changed. Settings, kept per tab in `gui_settings.json` (`tool_fields.stash_sync`): **Stash address** (`STASH_URL`, default `http://localhost:9999/graphql`), **API key** (`STASH_API_KEY`, passed in the environment only), **Path maps** (`--path-map LOCAL=STASH`, one a line). Options: `--scan` (with Write to Stash), `--organized`, `--no-tags`. **Check my setup** gets the saved address and key, so **Also test the login** checks Stash too. OF-Scraper's own guide: `STASH.md` in the 3.19.0 source.
 
 The creator list comes from the profile's `user_data.db` files, or from PostgreSQL when the tab uses it (**Refresh list** reads it again). Each tool's full options are in OF-Scraper's `reference/cli.md`.
 

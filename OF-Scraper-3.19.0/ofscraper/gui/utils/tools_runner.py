@@ -18,6 +18,19 @@ from dataclasses import dataclass, field
 
 
 @dataclass(frozen=True)
+class Field:
+    """A text setting a tool keeps (gui_settings.json ``tool_fields``)."""
+
+    key: str
+    label: str
+    tooltip: str = ""
+    kind: str = "text"  # text, secret (shown as dots) or lines (one value a line)
+    flag: str = ""  # given on the command line, once per line for "lines"
+    env: str = ""  # or given in the tool's environment (kept out of the command)
+    placeholder: str = ""
+
+
+@dataclass(frozen=True)
 class Tool:
     id: str  # the ofscraper.commands module
     label: str
@@ -32,6 +45,30 @@ class Tool:
     # set for a main-program option (``python -m ofscraper <flag>``) instead
     # of an ofscraper.commands tool
     flag: str = ""
+    all_creators: bool = False  # offers "All creators" before the creators
+    fields: tuple = field(default_factory=tuple)  # Field settings
+
+
+STASH_FIELDS = (
+    Field(
+        "url", "Stash address",
+        "Stash's GraphQL address. Empty: STASH_URL from the environment, or "
+        "http://localhost:9999/graphql.",
+        env="STASH_URL", placeholder="http://localhost:9999/graphql",
+    ),
+    Field(
+        "api_key", "API key",
+        "Only if Stash has a password: Settings > Security > API Key in Stash. "
+        "Passed to the tool in its environment, never shown in the command or the log.",
+        kind="secret", env="STASH_API_KEY", placeholder="(only if Stash has a password)",
+    ),
+    Field(
+        "path_map", "Path maps",
+        "When Stash sees the download folders at other paths (Stash in Docker, "
+        "another computer): one LOCAL=STASH a line, e.g. D:\\OnlyFans=/data.",
+        kind="lines", flag="--path-map", placeholder="LOCAL=STASH, one a line (optional)",
+    ),
+)
 
 
 TOOLS = (
@@ -41,7 +78,8 @@ TOOLS = (
         "Checks the config, auth, CDM keys, FFmpeg, folders and database for this site "
         "without scraping, and says what to fix. Nothing is changed.",
         needs_creator=False,
-        options=(("--online", "Also test the login with the site", "Contacts the site to check the auth."),),
+        options=(("--online", "Also test the login with the site",
+                  "Contacts the site to check the auth, and Stash at the address saved for Sync to Stash."),),
     ),
     Tool(
         "verify",
@@ -100,6 +138,29 @@ TOOLS = (
         flag="--list-paid-creators",
     ),
     Tool(
+        "stash_sync",
+        "Sync to Stash",
+        "Fills Stash (stashapp) with what OF-Scraper saved about your downloads: "
+        "creators, studio, dates, captions, links and tags (Fansly posts and messages "
+        "also get a gallery). Add the download folder to Stash's library and scan it "
+        "first. The preview asks Stash what would change; nothing you set in Stash is "
+        "overwritten. OnlyFans and Fansly aren't contacted.",
+        can_apply=True,
+        apply_label="Write to Stash",
+        apply_warning="The details are written to Stash: empty fields are filled in and "
+        "performers, studios, tags and galleries are created where missing. Nothing "
+        "already set in Stash is changed or removed.",
+        all_creators=True,
+        options=(
+            ("--scan", "Have Stash scan the download folders first",
+             "With Write to Stash: Stash scans the folders and finishes before the details "
+             "are written, so new downloads are found."),
+            ("--organized", "Mark them as organized", "Also marks the synced scenes, images and galleries as organized in Stash."),
+            ("--no-tags", "Don't add tags", "No source tags (e.g. OnlyFans Timeline), and for Fansly no preview tag or hashtags."),
+        ),
+        fields=STASH_FIELDS,
+    ),
+    Tool(
         "creator_names",
         "Show creators' past usernames",
         "Lists every username each creator account has been seen with.",
@@ -119,6 +180,41 @@ def tools_for_site(site: str) -> list[Tool]:
 class Creator:
     name: str
     database: str = ""  # the user_data.db; "" with PostgreSQL
+    everyone: bool = False  # "All creators" of the tab's site
+
+
+ALL_CREATORS = Creator("All creators", everyone=True)
+
+
+def _field_value(fields, key) -> str:
+    return str((fields or {}).get(key) or "").strip()
+
+
+def tool_environment(tool_id: str, fields=None) -> dict:
+    """The settings a tool gets in its environment (the Stash API key),
+    from its saved fields; empty ones are left out."""
+    tool = TOOLS_BY_ID[tool_id]
+    return {
+        f.env: _field_value(fields, f.key)
+        for f in tool.fields
+        if f.env and _field_value(fields, f.key)
+    }
+
+
+def _field_args(tool: Tool, fields) -> list[str]:
+    out = []
+    for f in tool.fields:
+        if not f.flag:
+            continue
+        values = (
+            [line.strip() for line in str((fields or {}).get(f.key) or "").splitlines()]
+            if f.kind == "lines" else [_field_value(fields, f.key)]
+        )
+        for value in filter(None, values):
+            if f.flag == "--path-map" and "=" not in value:
+                raise ValueError(f"{f.label}: write each one as LOCAL=STASH, not {value!r}")
+            out += [f.flag, value]
+    return out
 
 
 def _db_username(db: pathlib.Path) -> str:
@@ -168,6 +264,7 @@ def build_command(
     data_dir: str = "",
     apply: bool = False,
     options=(),
+    fields=None,
 ) -> list[str]:
     """The command line for one run of a tool."""
     tool = TOOLS_BY_ID[tool_id]
@@ -190,11 +287,27 @@ def build_command(
             cmd += ["--config", config]
         if profile:
             cmd += ["--profile", profile]
+    elif tool_id == "stash_sync":
+        if creator is None:
+            raise ValueError("choose a creator, or All creators")
+        if postgres:
+            cmd += ["--postgres", "--site", site]
+            if not creator.everyone:
+                cmd += ["--creator", creator.name]
+        elif creator.everyone:
+            if not data_dir:
+                raise ValueError("this profile has no .data folder")
+            cmd.append(data_dir)  # each creator's user_data.db is under it
+        elif creator.database:
+            cmd.append(creator.database)
+        else:
+            raise ValueError(f"{creator.name} has no user_data.db")
+        cmd += _field_args(tool, fields)
     elif tool_id == "creator_names":
         cmd += ["--all"]
         cmd += ["--postgres", "--site", site] if postgres else (["--data-dir", data_dir] if data_dir else [])
     else:
-        if creator is None:
+        if creator is None or creator.everyone:
             raise ValueError("choose a creator")
         if postgres and not tool.postgres:
             raise ValueError(f"{tool.label} works on user_data.db files only, not PostgreSQL")

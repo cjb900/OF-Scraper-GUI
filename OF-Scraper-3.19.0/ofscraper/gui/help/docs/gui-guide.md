@@ -582,6 +582,7 @@ The **🧰 Tools** page (3.18.2 and later) runs OF-Scraper's tools for the tab's
 | **Find files that overwrote each other** (`recover_collisions`) | Finds downloads that were saved to the same file name, where one replaced the other | **Mark them for download**: the next scrape gets each one again. Writes an undo file |
 | **Show creators' past usernames** (`creator_names`) | Every username each creator account has been seen with | — |
 | **List creators I bought from** (`--list-paid-creators`, 3.19.0, OnlyFans tab only) | Every creator you bought anything from, with their account id and how many posts and messages you bought, expired and deleted accounts included. Reads your purchases from OnlyFans; nothing is downloaded | — |
+| **Sync to Stash** (`stash_sync`, 3.19.0) | Fills [Stash](https://stashapp.cc) with the creators, studio, dates, captions, links and tags of the creator's downloads (Fansly posts and messages also get a gallery). Pick a creator or **All creators**. The preview asks Stash what would change. Settings: **Stash address**, **API key** (only if Stash has a password), **Path maps** (when Stash sees the folders at other paths, e.g. Stash in Docker: `D:\OnlyFans=/data`, one a line); options: **Have Stash scan the download folders first**, **Mark them as organized**, **Don't add tags** | **Write to Stash**: fills empty fields and creates missing performers, studios, tags and galleries. Nothing already set in Stash is changed |
 
 - Tools that change something only report at first. The second button becomes available after a **Preview** of the same tool and creator, and asks you to confirm
 - The second button is off while this tab is scraping. Make sure no scrape of that creator is running in the other tab or in daemon mode either
@@ -589,6 +590,7 @@ The **🧰 Tools** page (3.18.2 and later) runs OF-Scraper's tools for the tab's
 - The creator list comes from the profile's `user_data.db` files, or from PostgreSQL when the tab uses it. **Refresh list** reads it again
 - Each tool runs as `python -m ofscraper <tool>` (**List creators I bought from**: `python -m ofscraper --list-paid-creators`) with this tab's `config.json` and profile; the command is shown at the top of the output and in the log (`[GUI Tools] …`)
 - With Privacy mode on, creator names in the output are masked
+- **Sync to Stash** keeps its settings for the tab. The API key is shown as dots and given to the tool in its environment (`STASH_API_KEY`), never in the command or the log. **Check my setup** with **Also test the login with the site** also checks the saved Stash address. Before the first sync, add the download folder to Stash's library (**Settings → Library**) and scan it. In Docker, `localhost` is the GUI's container: use the Stash container's name or the host's address
 - Every option of each tool: OF-Scraper's `reference/cli.md`
 
 ## Running a scrape
