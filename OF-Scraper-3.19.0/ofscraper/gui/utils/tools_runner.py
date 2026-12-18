@@ -24,7 +24,7 @@ class Field:
     key: str
     label: str
     tooltip: str = ""
-    kind: str = "text"  # text, secret (shown as dots) or lines (one value a line)
+    kind: str = "text"  # text, secret (shown as dots), lines (one value a line) or graphql
     flag: str = ""  # given on the command line, once per line for "lines"
     env: str = ""  # or given in the tool's environment (kept out of the command)
     placeholder: str = ""
@@ -52,9 +52,10 @@ class Tool:
 STASH_FIELDS = (
     Field(
         "url", "Stash address",
-        "Stash's GraphQL address. Empty: STASH_URL from the environment, or "
+        "Stash's address, as your browser shows it (e.g. http://localhost:9999); "
+        "/graphql is added when it's missing. Empty: STASH_URL from the environment, or "
         "http://localhost:9999/graphql.",
-        env="STASH_URL", placeholder="http://localhost:9999/graphql",
+        kind="graphql", env="STASH_URL", placeholder="http://localhost:9999/graphql",
     ),
     Field(
         "api_key", "API key",
@@ -190,15 +191,27 @@ def _field_value(fields, key) -> str:
     return str((fields or {}).get(key) or "").strip()
 
 
+def graphql_address(address: str) -> str:
+    """A GraphQL address as typed, completed: Stash's plain address (as the
+    browser shows it) answers with its web page, so add /graphql, and http://
+    when there's no scheme."""
+    if "://" not in address:
+        address = "http://" + address
+    if not address.rstrip("/").endswith("/graphql"):
+        address = address.rstrip("/") + "/graphql"
+    return address
+
+
 def tool_environment(tool_id: str, fields=None) -> dict:
     """The settings a tool gets in its environment (the Stash API key),
     from its saved fields; empty ones are left out."""
     tool = TOOLS_BY_ID[tool_id]
-    return {
-        f.env: _field_value(fields, f.key)
-        for f in tool.fields
-        if f.env and _field_value(fields, f.key)
-    }
+    out = {}
+    for f in tool.fields:
+        value = _field_value(fields, f.key)
+        if f.env and value:
+            out[f.env] = graphql_address(value) if f.kind == "graphql" else value
+    return out
 
 
 def _field_args(tool: Tool, fields) -> list[str]:

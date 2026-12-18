@@ -53,6 +53,7 @@ class ToolsPage(QWidget):
         self.manager = manager
         self._process = None
         self._job = None  # (tool id, creator name, apply)
+        self._cancelled = False  # Cancel was pressed for the running tool
         self._previewed = None  # (tool id, creator name) of the last good preview
         self._scraping = False
         self._creators: list[tr.Creator] = []
@@ -380,6 +381,7 @@ class ToolsPage(QWidget):
         proc.errorOccurred.connect(self._process_error)
         self._process = proc
         self._job = (tool.id, creator.name if creator else "", apply)
+        self._cancelled = False
         self._say(f"\n$ {pg.shown_command(command)}")
         log.info(f"[GUI Tools] {pg.shown_command(command)}")
         self._update_buttons()
@@ -400,9 +402,16 @@ class ToolsPage(QWidget):
 
     def _finished(self, code, _status=None):
         tool_id, name, apply = self._job or (None, "", False)
+        cancelled, self._cancelled = self._cancelled, False
         self._process = None
         self._job = None
         tool = tr.TOOLS_BY_ID.get(tool_id)
+        if cancelled:
+            # the kill's exit code (9 here, 1 on Windows) says nothing more
+            self._previewed = None
+            self._say("Cancelled. What it had already done stays done." if apply else "Cancelled.")
+            self._update_buttons()
+            return
         if code not in (0, None):
             self._say(f"(exit code {code})")
         if tool and tool.can_apply:
@@ -419,4 +428,5 @@ class ToolsPage(QWidget):
     def _on_cancel(self):
         if self._process is not None:
             self._say("Cancelling...")
+            self._cancelled = True
             self._process.kill()

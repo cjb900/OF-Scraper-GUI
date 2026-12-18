@@ -314,3 +314,96 @@ def test_check_my_setup_gets_the_stash_settings(stash_page):
     page.store["tool_fields"] = {"stash_sync": {"url": "http://s/graphql", "api_key": "k"}}
     page.tool_combo.setCurrentIndex(page.tool_combo.findData("doctor"))
     assert page._extra_environment() == {"STASH_URL": "http://s/graphql", "STASH_API_KEY": "k"}
+
+
+@pytest.mark.parametrize(
+    "typed, used",
+    [
+        ("http://localhost:9999", "http://localhost:9999/graphql"),  # as the browser shows it
+        ("http://localhost:9999/", "http://localhost:9999/graphql"),
+        ("localhost:9999", "http://localhost:9999/graphql"),
+        ("http://localhost:9999/graphql", "http://localhost:9999/graphql"),
+        ("http://localhost:9999/graphql/", "http://localhost:9999/graphql/"),
+        ("https://example.com/stash", "https://example.com/stash/graphql"),  # behind a proxy
+        ("https://example.com/stash/graphql", "https://example.com/stash/graphql"),
+    ],
+)
+def test_the_stash_address_gets_its_graphql_path(typed, used):
+    # Stash answers its plain address with its web page, which the tool
+    # can't read: a traceback from stash_sync, "Expecting value" from doctor
+    assert tr.tool_environment("stash_sync", {"url": typed})["STASH_URL"] == used
+
+
+def test_check_my_setup_reaches_stash_at_the_address_the_browser_shows(monkeypatch):
+    import http.server
+    import json
+    import threading
+
+    from ofscraper.commands import doctor
+
+    class FakeStash(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            if self.path == "/graphql":
+                body, kind = json.dumps({"data": {"version": {"version": "v0.32.1"}}}), "application/json"
+            else:
+                body, kind = "<!doctype html><title>Stash</title>", "text/html"
+            self.send_response(200)
+            self.send_header("Content-Type", kind)
+            self.end_headers()
+            self.wfile.write(body.encode())
+
+        def log_message(self, *a):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeStash)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        typed = f"http://127.0.0.1:{server.server_port}"
+        monkeypatch.delenv("STASH_API_KEY", raising=False)
+        for key, value in tr.tool_environment("stash_sync", {"url": typed}).items():
+            monkeypatch.setenv(key, value)
+        report = doctor.Report()
+        doctor.check_stash(report)
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
+    assert [(r["status"], r["check"]) for r in report.results] == [(doctor.PASS, "Stash")]
+    assert "v0.32.1" in report.results[0]["detail"]
+
+
+def test_cancel_says_cancelled_not_an_exit_code(stash_page, monkeypatch):
+    import sys
+
+    from PyQt6.QtCore import QEventLoop, QTimer
+
+    page = stash_page
+    monkeypatch.setattr(page, "_command", lambda apply: [sys.executable, "-c", "import time; time.sleep(30)"])
+    page._run(False)
+    assert page._process is not None
+    page._on_cancel()
+    loop = QEventLoop()
+    poll = QTimer()
+    poll.timeout.connect(lambda: page._process is None and loop.quit())
+    poll.start(50)
+    QTimer.singleShot(10000, loop.quit)
+    loop.exec()
+    poll.stop()
+    out = page.output.toPlainText()
+    assert page._process is None
+    assert out.rstrip().endswith("Cancelled.")
+    assert "exit code" not in out
+    assert not page.apply_btn.isEnabled()  # a cancelled preview isn't one
+    # the next run that ends by itself reports as before
+    monkeypatch.setattr(page, "_command", lambda apply: [sys.executable, "-c", "raise SystemExit(3)"])
+    page._run(False)
+    loop = QEventLoop()
+    poll = QTimer()
+    poll.timeout.connect(lambda: page._process is None and loop.quit())
+    poll.start(50)
+    QTimer.singleShot(10000, loop.quit)
+    loop.exec()
+    poll.stop()
+    assert page.output.toPlainText().rstrip().endswith("(exit code 3)")
