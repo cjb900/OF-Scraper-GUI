@@ -8,13 +8,18 @@ this tab's gui_settings.json under ``tool_fields``.
 A tool that changes something runs as a preview first; Apply (after a
 preview of the same tool and creator, and with no scrape running) runs it
 again with --apply. Output streams into the box below, as on Manage DBs.
+
+Sync to Stash can also run by itself after each scrape (and each daemon
+pass) that downloaded or updated metadata, for the creators it finished:
+gui_settings.json ``stash_sync_after_scrape``.
 """
 
 from __future__ import annotations
 
 import logging
+import threading
 
-from PyQt6.QtCore import QProcess, QProcessEnvironment
+from PyQt6.QtCore import QObject, QProcess, QProcessEnvironment, Qt, pyqtSlot
 from PyQt6.QtGui import QFont
 from PyQt6.QtWidgets import (
     QCheckBox,
@@ -47,6 +52,49 @@ def _site_label() -> str:
     return "Fansly" if _site() == "fansly" else "OnlyFans"
 
 
+# gui_settings.json: {"enabled": bool, "options": [the saved option flags]}
+AFTER_SCRAPE_KEY = "stash_sync_after_scrape"
+# the options a sync after a scrape keeps; it always has --scan and --apply
+AFTER_SCRAPE_OPTIONS = ("--organized", "--no-tags")
+
+
+def _scrape_counts() -> bool:
+    """The running scrape can change what Stash should show: it downloads or
+    updates metadata, and isn't a dry run. Read from its own settings."""
+    try:
+        import ofscraper.utils.dry_run as dry_run
+        import ofscraper.utils.settings as settings
+
+        if dry_run.active():
+            return False
+        s = settings.get_settings()
+        return "download" in (getattr(s, "actions", None) or ()) or getattr(s, "command", None) == "metadata"
+    except Exception:
+        return False
+
+
+class _ScrapeWatch(QObject):
+    """The creators the running scrape finished, noted on the scrape's thread
+    (a direct connection) while its settings are the run's."""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self._lock = threading.Lock()
+        self._names: list[str] = []
+
+    @pyqtSlot(str, bool, str)
+    def result(self, name, ok, _error=""):
+        if ok and name and _scrape_counts():
+            with self._lock:
+                if name not in self._names:
+                    self._names.append(name)
+
+    def take(self) -> list[str]:
+        with self._lock:
+            names, self._names = self._names, []
+        return names
+
+
 class ToolsPage(QWidget):
     def __init__(self, manager=None, parent=None):
         super().__init__(parent)
@@ -60,9 +108,15 @@ class ToolsPage(QWidget):
         self._option_boxes: dict[str, QCheckBox] = {}
         self._field_widgets: dict = {}
         self._choices: list[tr.Creator] = []  # what the creator box lists
+        self._after_scrape_pending: list[str] = []  # creators waiting for a sync
+        self._closing = False
+        self._watch = _ScrapeWatch(self)
         self._setup_ui()
-        app_signals.scrape_started.connect(lambda: self._set_scraping(True))
-        app_signals.scraping_finished.connect(lambda: self._set_scraping(False))
+        # methods, not lambdas: Qt cuts these when the page is deleted
+        app_signals.scrape_started.connect(self._on_scrape_started)
+        app_signals.model_item_result.connect(self._watch.result, Qt.ConnectionType.DirectConnection)
+        app_signals.scraping_finished.connect(self._on_scraping_finished)
+        app_signals.stop_cancel_requested.connect(self._on_closing)
         self._on_tool_changed()
 
     # --- layout --------------------------------------------------------------------
@@ -110,6 +164,15 @@ class ToolsPage(QWidget):
 
         self.options_row = QVBoxLayout()
         page.addLayout(self.options_row)
+        self.after_scrape_box = QCheckBox("Sync after each scrape")
+        self.after_scrape_box.setToolTip(
+            "After each scrape on this tab (and each daemon pass) that downloaded or "
+            "updated metadata, Sync to Stash runs for the creators it finished: Stash "
+            "scans their folders, then the details are written, with the settings and "
+            "options above. Not after a dry run. The output shows here."
+        )
+        self.after_scrape_box.toggled.connect(lambda _on: self._save_after_scrape())
+        page.addWidget(self.after_scrape_box)
 
         brow = QHBoxLayout()
         self.preview_btn = StyledButton("Preview")
@@ -199,6 +262,106 @@ class ToolsPage(QWidget):
             return tr.tool_environment("stash_sync", self._saved_fields("stash_sync"))
         return {}
 
+    # --- Sync to Stash after each scrape -----------------------------------------
+
+    @staticmethod
+    def _after_scrape_settings() -> dict:
+        try:
+            from ofscraper.gui.utils.gui_settings import load_gui_settings
+
+            saved = load_gui_settings().get(AFTER_SCRAPE_KEY) or {}
+            return dict(saved) if isinstance(saved, dict) else {}
+        except Exception:
+            return {}
+
+    def _save_after_scrape(self):
+        if self._tool().id != "stash_sync":
+            return
+        try:
+            from ofscraper.gui.utils.gui_settings import load_gui_settings, save_gui_settings
+
+            gs = load_gui_settings()
+            gs[AFTER_SCRAPE_KEY] = {
+                "enabled": self.after_scrape_box.isChecked(),
+                "options": [
+                    flag for flag, box in self._option_boxes.items()
+                    if flag in AFTER_SCRAPE_OPTIONS and box.isChecked()
+                ],
+            }
+            save_gui_settings(gs)
+        except Exception as e:
+            log.warning(f"[GUI Tools] Couldn't save Sync after each scrape: {e}")
+
+    def _after_scrape_env(self) -> dict:
+        return tr.tool_environment("stash_sync", self._saved_fields("stash_sync"))
+
+    def _on_closing(self):
+        self._closing = True  # the GUI is stopping: start nothing new
+
+    def _after_scrape(self):
+        """A scrape (or daemon pass) ended: sync the creators it finished."""
+        names = self._watch.take()
+        if self._closing or not names or not self._after_scrape_settings().get("enabled"):
+            return
+        for name in names:
+            if name not in self._after_scrape_pending:
+                self._after_scrape_pending.append(name)
+        if self._process is not None:
+            self._say("\nSync to Stash after the scrape will start after the running tool finishes.")
+            return
+        self._start_after_scrape()
+
+    def _start_after_scrape(self):
+        names, self._after_scrape_pending = self._after_scrape_pending, []
+        if not names:
+            return
+        from ofscraper.gui.utils import postgres_setup as pg
+
+        if self._tool().id == "stash_sync":
+            self._save_fields()  # what's typed in the fields now
+        try:
+            # read again: a creator scraped for the first time is new
+            if self._postgres():
+                known = tr.postgres_creators(pg.active_url(), _site())
+            else:
+                known = tr.local_creators(pg.default_data_folder())
+        except Exception as e:
+            self._say(f"\nSync to Stash after the scrape: couldn't list the creators: {e}")
+            log.warning(f"[GUI Tools] Sync to Stash after the scrape: couldn't list the creators: {e}")
+            return
+        by_name = {c.name.lower(): c for c in known}
+        found, missing = [], []
+        for name in names:
+            c = by_name.get(name.lower())
+            if c is None:
+                missing.append(name)
+            elif c not in found:
+                found.append(c)
+        self._say(f"\nSync to Stash after the scrape: {', '.join(c.name for c in found) or 'nobody'}")
+        if missing:
+            self._say(f"Not synced (no database for them yet): {', '.join(missing)}")
+        if not found:
+            return
+        saved = self._after_scrape_settings()
+        options = [f for f in saved.get("options", ()) if f in AFTER_SCRAPE_OPTIONS] + ["--scan"]
+        try:
+            command = tr.build_command(
+                "stash_sync",
+                python=pg.python_command(),
+                site=_site(),
+                creators=found,
+                postgres=self._postgres(),
+                data_dir=pg.default_data_folder(),
+                apply=True,
+                options=options,
+                fields=self._saved_fields("stash_sync"),
+            )
+        except Exception as e:
+            self._say(str(e))
+            log.warning(f"[GUI Tools] Sync to Stash after the scrape: {e}")
+            return
+        self._start_process(command, ("stash_sync", tr.AFTER_SCRAPE, True))
+
     def _postgres(self) -> bool:
         try:
             from ofscraper.gui.utils import postgres_setup as pg
@@ -210,6 +373,13 @@ class ToolsPage(QWidget):
     def _set_scraping(self, on):
         self._scraping = bool(on)
         self._update_buttons()
+
+    def _on_scrape_started(self):
+        self._set_scraping(True)
+
+    def _on_scraping_finished(self):
+        self._set_scraping(False)
+        self._after_scrape()
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -273,11 +443,20 @@ class ToolsPage(QWidget):
                 form.addRow(label, w)
                 self._field_widgets[f.key] = w
             self.options_row.addWidget(box)
+        stash = tool.id == "stash_sync"
+        after = self._after_scrape_settings() if stash else {}
         for flag, label, tip in tool.options:
             box = QCheckBox(label)
             box.setToolTip(tip)
+            if stash and flag in AFTER_SCRAPE_OPTIONS:
+                box.setChecked(flag in after.get("options", ()))
+                box.toggled.connect(lambda _on: self._save_after_scrape())
             self.options_row.addWidget(box)
             self._option_boxes[flag] = box
+        self.after_scrape_box.blockSignals(True)
+        self.after_scrape_box.setChecked(bool(after.get("enabled")))
+        self.after_scrape_box.blockSignals(False)
+        self.after_scrape_box.setVisible(stash)
         self._fill_creator_combo()
         self.preview_btn.setText("Preview" if tool.can_apply else "Run")
         self.apply_btn.setText(tool.apply_label)
@@ -365,13 +544,17 @@ class ToolsPage(QWidget):
         except Exception as e:
             self._say(str(e))
             return
+        self._save_fields()
+        self._start_process(command, (tool.id, creator.name if creator else "", apply))
+
+    def _start_process(self, command, job):
+        """Run a command for job (tool id, creator name, apply)."""
         from ofscraper.gui.utils import postgres_setup as pg
 
         proc = QProcess(self)
         env = QProcessEnvironment()
-        self._save_fields()
         run_env = pg.command_environment(pg.active_url() if self._postgres() else None)
-        run_env.update(self._extra_environment())
+        run_env.update(self._after_scrape_env() if job[1] == tr.AFTER_SCRAPE else self._extra_environment())
         for k, v in run_env.items():
             env.insert(k, v)
         proc.setProcessEnvironment(env)
@@ -380,7 +563,7 @@ class ToolsPage(QWidget):
         proc.finished.connect(self._finished)
         proc.errorOccurred.connect(self._process_error)
         self._process = proc
-        self._job = (tool.id, creator.name if creator else "", apply)
+        self._job = job
         self._cancelled = False
         self._say(f"\n$ {pg.shown_command(command)}")
         log.info(f"[GUI Tools] {pg.shown_command(command)}")
@@ -396,11 +579,18 @@ class ToolsPage(QWidget):
     def _process_error(self, error):
         if error == QProcess.ProcessError.FailedToStart and self._process is not None:
             self._say("Couldn't start the tool.")
+            if self._job and self._job[1] == tr.AFTER_SCRAPE:
+                log.warning("[GUI Tools] Sync to Stash after the scrape couldn't start")
             self._process = None
             self._job = None
             self._update_buttons()
 
     def _finished(self, code, _status=None):
+        self._report_finished(code)
+        if self._after_scrape_pending and self._process is None and not self._closing:
+            self._start_after_scrape()  # it waited for this tool
+
+    def _report_finished(self, code):
         tool_id, name, apply = self._job or (None, "", False)
         cancelled, self._cancelled = self._cancelled, False
         self._process = None
@@ -414,7 +604,18 @@ class ToolsPage(QWidget):
             return
         if code not in (0, None):
             self._say(f"(exit code {code})")
-        if tool and tool.can_apply:
+        if name == tr.AFTER_SCRAPE:
+            self._previewed = None
+            if code == 0:
+                self._say("Synced to Stash.")
+                log.info("[GUI Tools] Sync to Stash after the scrape finished")
+            else:
+                self._say("Sync to Stash after the scrape didn't finish; see the output above.")
+                log.warning(
+                    "[GUI Tools] Sync to Stash after the scrape didn't finish"
+                    f" (exit code {code}): see Tools for its output"
+                )
+        elif tool and tool.can_apply:
             if apply:
                 self._previewed = None
                 self._say("Done." if code == 0 else "It didn't finish; see the output above.")

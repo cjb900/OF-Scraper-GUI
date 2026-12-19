@@ -185,6 +185,24 @@ def qapp():
     return QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
 
+@pytest.fixture(autouse=True)
+def no_page_outlives_its_test():
+    """Each Tools page listens for scrapes (one a tab in the GUI). Deleted
+    after its test, so a later test's scrape doesn't start a sync on it."""
+    yield
+    app = QtWidgets.QApplication.instance()
+    if app is None:
+        return
+    from PyQt6.QtCore import QCoreApplication, QEvent
+
+    from ofscraper.gui.pages.tools_page import ToolsPage
+
+    for widget in app.allWidgets():
+        if isinstance(widget, ToolsPage):
+            widget.deleteLater()
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)
+
+
 def test_apply_waits_for_a_preview(qapp, monkeypatch):
     from ofscraper.gui.pages import tools_page
 
@@ -407,3 +425,202 @@ def test_cancel_says_cancelled_not_an_exit_code(stash_page, monkeypatch):
     loop.exec()
     poll.stop()
     assert page.output.toPlainText().rstrip().endswith("(exit code 3)")
+
+
+# --- Sync to Stash after each scrape (v555) ---
+
+
+def test_stash_sync_command_for_the_creators_just_scraped(tmp_path):
+    a = tr.Creator("alice", "/d/1/user_data.db")
+    b = tr.Creator("bob", "/d/2/user_data.db")
+    cmd = tr.build_command(
+        "stash_sync", python=PY, site="onlyfans", creators=[a, b], data_dir=str(tmp_path),
+        apply=True, options=["--scan"], fields={"path_map": "/a=/b"},
+    )
+    assert cmd[cmd.index("stash_sync") + 1:] == [
+        "/d/1/user_data.db", "/d/2/user_data.db", "--path-map", "/a=/b", "--scan", "--apply",
+    ]
+    cmd = tr.build_command(
+        "stash_sync", python=PY, site="fansly", creators=[a, b], postgres=True, apply=True,
+    )
+    assert cmd[cmd.index("stash_sync") + 1:] == [
+        "--postgres", "--site", "fansly", "--creator", "alice", "--creator", "bob", "--apply",
+    ]
+
+
+@pytest.fixture
+def scrape(monkeypatch):
+    """What the running scrape's settings say: its actions and command, and
+    whether it's a dry run."""
+    import types
+
+    import ofscraper.utils.settings as settings
+
+    state = types.SimpleNamespace(actions=["download"], command="", dry_run=False, dry_run_json=None)
+    monkeypatch.setattr(settings, "get_settings", lambda: state)
+    return state
+
+
+@pytest.fixture
+def auto_page(stash_page, monkeypatch, scrape):
+    """The stash_sync page with two local creators and the runs it starts
+    recorded instead of started."""
+    from ofscraper.gui.utils import postgres_setup as pg
+
+    page = stash_page
+    monkeypatch.setattr(pg, "default_data_folder", lambda: "/d")
+    monkeypatch.setattr(pg, "python_command", lambda: list(PY))
+    monkeypatch.setattr(
+        tr, "local_creators",
+        lambda folder: [tr.Creator("alice", "/d/1/user_data.db"), tr.Creator("Bob", "/d/2/user_data.db")],
+    )
+    page.started = []
+
+    def record(command, job):
+        page.started.append((command, job))
+
+    monkeypatch.setattr(page, "_start_process", record)
+    return page
+
+
+def _scraped(*results):
+    from ofscraper.gui.signals import app_signals
+
+    for name, ok in results:
+        app_signals.model_item_result.emit(name, ok, "" if ok else "failed")
+    app_signals.scraping_finished.emit()
+
+
+def _args(page, i=-1):
+    command, _job = page.started[i]
+    return command[command.index("stash_sync") + 1:]
+
+
+def test_after_scrape_box_is_saved_with_the_options(auto_page):
+    page = auto_page
+    box = page.after_scrape_box
+    assert box.isVisibleTo(page) and not box.isChecked()
+    page._option_boxes["--organized"].setChecked(True)
+    box.setChecked(True)
+    assert page.store["stash_sync_after_scrape"] == {"enabled": True, "options": ["--organized"]}
+    page._option_boxes["--no-tags"].setChecked(True)
+    assert page.store["stash_sync_after_scrape"]["options"] == ["--organized", "--no-tags"]
+    # another tool hides it; back again, it's ticked
+    page.tool_combo.setCurrentIndex(page.tool_combo.findData("verify"))
+    assert not page.after_scrape_box.isVisibleTo(page)
+    page.tool_combo.setCurrentIndex(page.tool_combo.findData("stash_sync"))
+    assert page.after_scrape_box.isChecked()
+    assert page._option_boxes["--organized"].isChecked() and page._option_boxes["--no-tags"].isChecked()
+
+
+def test_a_scrape_syncs_the_creators_it_finished(auto_page):
+    page = auto_page
+    page._field_widgets["url"].setText("http://stash:9999")
+    page._field_widgets["path_map"].setPlainText("/d=/data")
+    page._save_fields()
+    page._option_boxes["--organized"].setChecked(True)
+    page.after_scrape_box.setChecked(True)
+    page.tool_combo.setCurrentIndex(page.tool_combo.findData("verify"))  # any tool may be showing
+    _scraped(("alice", True), ("bob", True), ("carol", False), ("someone-new", True))
+    assert len(page.started) == 1
+    # bob by any case; carol failed; a creator without a database is left out
+    assert _args(page) == ["/d/1/user_data.db", "/d/2/user_data.db", "--path-map", "/d=/data",
+                           "--organized", "--scan", "--apply"]
+    assert page.started[0][1] == ("stash_sync", tr.AFTER_SCRAPE, True)
+    out = page.output.toPlainText()
+    assert "Sync to Stash after the scrape: alice, Bob" in out
+    assert "someone-new" in out  # said why it's not synced
+    assert page._after_scrape_env()["STASH_URL"] == "http://stash:9999/graphql"
+
+
+def test_each_daemon_pass_syncs_its_own_creators(auto_page):
+    page = auto_page
+    page.after_scrape_box.setChecked(True)
+    _scraped(("alice", True))
+    page._finished(0)
+    _scraped(("bob", True))
+    assert [_args(page, i)[0] for i in range(2)] == ["/d/1/user_data.db", "/d/2/user_data.db"]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"dry_run": True},
+        {"dry_run_json": "/tmp/report.json"},
+        {"actions": ["like"]},
+        {"actions": []},
+    ],
+)
+def test_no_sync_after_a_dry_run_or_a_run_without_downloads(auto_page, scrape, change):
+    page = auto_page
+    page.after_scrape_box.setChecked(True)
+    for key, value in change.items():
+        setattr(scrape, key, value)
+    _scraped(("alice", True))
+    assert page.started == []
+
+
+def test_a_metadata_run_syncs(auto_page, scrape):
+    page = auto_page
+    page.after_scrape_box.setChecked(True)
+    scrape.actions, scrape.command = [], "metadata"
+    _scraped(("alice", True))
+    assert _args(page)[0] == "/d/1/user_data.db"
+
+
+def test_no_sync_when_the_box_is_off_or_nobody_finished(auto_page):
+    page = auto_page
+    _scraped(("alice", True))
+    page.after_scrape_box.setChecked(True)
+    _scraped(("alice", False))
+    _scraped()
+    assert page.started == []
+
+
+def test_no_sync_when_the_gui_is_closing(auto_page):
+    from ofscraper.gui.signals import app_signals
+
+    page = auto_page
+    page.after_scrape_box.setChecked(True)
+    app_signals.model_item_result.emit("alice", True, "")
+    app_signals.stop_cancel_requested.emit()
+    app_signals.scraping_finished.emit()
+    assert page.started == []
+
+
+def test_the_sync_waits_for_a_running_tool(auto_page):
+    page = auto_page
+    page.after_scrape_box.setChecked(True)
+    page._process = object()  # a tool is running
+    page._job = ("verify", "alice", False)
+    _scraped(("alice", True))
+    assert page.started == []
+    assert "after the running tool" in page.output.toPlainText()
+    page._finished(0)
+    assert _args(page)[0] == "/d/1/user_data.db"
+
+
+def test_with_postgresql_the_creators_are_named(auto_page, monkeypatch):
+    from ofscraper.gui.pages import tools_page
+
+    page = auto_page
+    monkeypatch.setattr(tools_page.ToolsPage, "_postgres", lambda self: True)
+    monkeypatch.setattr(tr, "postgres_creators", lambda url, site: [tr.Creator("alice"), tr.Creator("Bob")])
+    page.after_scrape_box.setChecked(True)
+    _scraped(("alice", True), ("bob", True))
+    assert _args(page) == ["--postgres", "--site", "onlyfans", "--creator", "alice", "--creator", "Bob",
+                           "--scan", "--apply"]
+
+
+def test_a_failed_sync_after_the_scrape_is_logged(auto_page, caplog):
+    import logging
+
+    page = auto_page
+    page.after_scrape_box.setChecked(True)
+    _scraped(("alice", True))
+    page._job = page.started[0][1]
+    with caplog.at_level(logging.WARNING, logger="shared"):
+        page._finished(1)
+    assert "Sync to Stash after the scrape didn't finish" in caplog.text
+    assert "didn't finish" in page.output.toPlainText()
+    assert page._previewed is None

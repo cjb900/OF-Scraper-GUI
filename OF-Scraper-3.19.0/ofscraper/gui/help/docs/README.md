@@ -62,7 +62,7 @@ A self-contained Python script that patches an installed (non-binary) copy of [O
 - **Update from the GUI**: when a newer patch is out, **Update now** downloads it, closes the GUI and applies it. **About → Include testing builds** also offers test versions
 - **A Tools page** (3.18.2 and later): check your setup, find downloads missing from disk, rename files after changing the name format, and more, without scraping
 - **Dry run** (3.18.2 and later): see what a download would get before anything is downloaded or changed
-- **Sync to Stash** (3.19.0): fill [Stash](https://stashapp.cc) with the creators, dates, captions, links and tags of your downloads, from the Tools page
+- **Sync to Stash** (3.19.0): fill [Stash](https://stashapp.cc) with the creators, dates, captions, links and tags of your downloads, from the Tools page, or by itself after each scrape
 - **.nfo files for Jellyfin, Kodi and Emby** (3.19.0): a checkbox in Configuration writes the caption, date and creator of each downloaded video next to it
 - **Optional PostgreSQL database** (3.18.0 and later): every creator, on both sites, in one database on a server you run
 - **DRM key creation**, profiles, database merging, daemon mode (it can pick up new subscriptions before each run), scrape history, CSV export and more

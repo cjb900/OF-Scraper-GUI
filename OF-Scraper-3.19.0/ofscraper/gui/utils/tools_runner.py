@@ -185,6 +185,8 @@ class Creator:
 
 
 ALL_CREATORS = Creator("All creators", everyone=True)
+# the "creator" of a sync the Tools page starts after a scrape
+AFTER_SCRAPE = "after the scrape"
 
 
 def _field_value(fields, key) -> str:
@@ -278,8 +280,10 @@ def build_command(
     apply: bool = False,
     options=(),
     fields=None,
+    creators=(),
 ) -> list[str]:
-    """The command line for one run of a tool."""
+    """The command line for one run of a tool. creators, for stash_sync in
+    place of creator: these creators together (the ones a scrape finished)."""
     tool = TOOLS_BY_ID[tool_id]
     if site not in tool.sites:
         raise ValueError(f"{tool.label} isn't available for {site}")
@@ -300,6 +304,17 @@ def build_command(
             cmd += ["--config", config]
         if profile:
             cmd += ["--profile", profile]
+    elif tool_id == "stash_sync" and creators:
+        if postgres:
+            cmd += ["--postgres", "--site", site]
+            for c in creators:
+                cmd += ["--creator", c.name]  # repeatable
+        else:
+            for c in creators:
+                if not c.database:
+                    raise ValueError(f"{c.name} has no user_data.db")
+                cmd.append(c.database)
+        cmd += _field_args(tool, fields)
     elif tool_id == "stash_sync":
         if creator is None:
             raise ValueError("choose a creator, or All creators")
