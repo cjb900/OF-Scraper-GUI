@@ -318,6 +318,7 @@ A saved change applies straight away, including to **Test Credentials** (for exa
 
 </details>
 
+- **Creator Folders** *(3.20.0)* — a save location, folder format or file format for particular creators (`creator_options`), by username or account ID; empty fields come from File Options
 - **Download** — free space minimum, auto-resume, post count limit, media type filter (Images / Audios / Videos / Text); **DRM Duration Match %**, Verify All Integrity, **Save Preview When Photo Is Gone** (save OnlyFans' smaller preview of a photo whose full-size file is empty; on by default from the 3.19.0 patch), **Write .nfo Files for Videos** (3.19.0: an `.nfo` file with the caption, date and creator next to each downloaded video, for Jellyfin, Kodi and Emby), **Download Media in Messages** (only the creator's, the default; the creator's and the ones you sent; or only the ones you sent), FFmpeg path
   - **DRM Duration Match %** (default **98**) — after remux, rejects truncated/empty files vs expected duration (higher = stricter). DRM merges always use this gate; enable **Verify All Integrity** to apply it to non-DRM media too
   - **FFmpeg Path** — required to merge DRM audio/video and for duration checks. FFmpeg **6 or newer** works (including 8). If you run into issues with a version above **7.1.1**, use **7.1.1**

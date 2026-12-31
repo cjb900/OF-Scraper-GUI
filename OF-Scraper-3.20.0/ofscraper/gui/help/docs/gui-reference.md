@@ -62,6 +62,7 @@ Every page, option and setting of the GUI, one by one. The [GUI guide](gui-guide
 - [Configuration (config.json)](#config-root)
   - [General](#config-general)
   - [File Options](#config-file-options)
+  - [Creator Folders](#config-creator-folders)
   - [Download](#config-download)
   - [Scripts](#config-scripts)
   - [Performance](#config-performance)
@@ -805,6 +806,19 @@ These placeholders can be used in **Directory Format** and **File Format**.
 - `{config}`: The config arguments dictionary; keys can be access with the `[]` syntax.
 - `{modelObj}`: Model data class via `class` folder; properties can be access via the dot (`.`) syntax.
 - `{configPath}`: Path to current config directory.
+
+<a id="config-creator-folders"></a>
+### Creator Folders
+
+Folders and file names for particular creators (3.20.0): `creator_options` at the top level of `config.json`.
+
+- **Creator**: a username, matched without regard to case (a leading `@` is dropped), or an account ID. The ID keeps working after the creator renames, and an entry under it wins over one under the username. Each tab has its own `config.json`, so an entry applies to that tab's site
+- **Save Location**, **Directory Format**, **File Format**: as on File Options, for this creator only. An empty field comes from `type_options`, then File Options, field by field. **Choose save location…** picks a folder for the selected row
+- For livestream recordings only **Save Location** applies; their folder and file names come from `type_options.livestreams` and the livestream settings
+- Files already downloaded stay where they are: **Tools → Rename files to the current name format** moves them to the new names
+- Save checks each entry as it checks File Options (a File Format needs `{filename}`, `{media_id}` or `{original_filename}`; a Directory Format must stay inside its save location), and refuses a creator listed twice. The same checks run before a scrape
+- Rows without a creator, or with every field empty, aren't saved. Fields the GUI doesn't show and entries that aren't objects are kept as they are
+- With **Privacy mode** on, the names and paths are hidden and the table can't be edited
 
 <a id="config-download"></a>
 ### Download

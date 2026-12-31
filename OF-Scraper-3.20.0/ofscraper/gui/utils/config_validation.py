@@ -245,6 +245,38 @@ def validate_config(config: Optional[Mapping[str, Any]] = None) -> ValidationRes
         if esc:
             result.errors.append(ValidationIssue("Directory Format", esc))
 
+    # GUI patch: per-creator folders (creator_options), as for file_options
+    creators = cfg.get("creator_options")
+    if isinstance(creators, Mapping):
+        for name, entry in creators.items():
+            if not isinstance(entry, Mapping):
+                continue
+            try:
+                from ofscraper.gui.utils.privacy_mode import mask_username
+
+                shown = mask_username(str(name))
+            except Exception:
+                shown = str(name)
+            label = f"Creator Folders ({shown})"
+            c_save = strip_path_quotes(str(entry.get("save_location") or "")).strip()
+            c_dir = str(entry.get("dir_format") or "").strip()
+            c_file = str(entry.get("file_format") or "").strip()
+            if "\0" in c_save:
+                result.errors.append(ValidationIssue(label, "Save Location contains invalid characters."))
+            if c_file and not file_format_has_unique_token(c_file):
+                result.errors.append(ValidationIssue(label, f"File Format: {_UNIQUE_TOKEN_HELP}"))
+            if c_dir:
+                c_root = root
+                if c_save and "{" not in c_save:
+                    c_root = pathlib.Path(c_save).expanduser()
+                    try:
+                        c_root = c_root.resolve(strict=False)
+                    except OSError:
+                        pass
+                esc = _template_escapes_root(c_dir, c_root)
+                if esc:
+                    result.errors.append(ValidationIssue(label, f"Directory Format: {esc}"))
+
     if metadata:
         # Metadata often uses {configpath}/{profile}/... — confine under config home when possible.
         try:
