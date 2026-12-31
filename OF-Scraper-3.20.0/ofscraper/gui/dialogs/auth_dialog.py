@@ -4740,6 +4740,40 @@ class AuthPage(QWidget):
 
         layout.addWidget(form_group)
 
+        # GUI patch: OF-Scraper's own browser login (the auth menu's "Log In With ...")
+        window_group = QGroupBox("Log in in a browser window")
+        window_group.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
+        window_inner = QVBoxLayout(window_group)
+        window_inner.setContentsMargins(10, 8, 10, 10)
+        window_inner.setSpacing(6)
+        window_info = QLabel(
+            "Opens an installed browser with an empty profile of its own (deleted afterwards). "
+            "Log in to OnlyFans there, finish any age or ID check, then close the window: the "
+            "login is saved and tested. It also saves OnlyFans' signing rule, which OF-Scraper "
+            "falls back on when no published rule works."
+        )
+        window_info.setWordWrap(True)
+        window_info.setProperty("hint", True)
+        window_inner.addWidget(window_info)
+        window_row = QHBoxLayout()
+        window_row.setSpacing(6)
+        from ofscraper.gui.dialogs import browser_window_login as bwl
+
+        self.window_browser_combo = QComboBox()
+        found = bwl.browsers()
+        self.window_browser_combo.addItems(list(found))
+        self.window_login_btn = StyledButton("Log in…", primary=True)
+        self.window_login_btn.clicked.connect(self._open_window_login)
+        if not found:
+            self.window_browser_combo.setEnabled(False)
+            self.window_login_btn.setEnabled(False)
+            self.window_login_btn.setToolTip(f"No browser for this was found: {bwl.SUPPORTED}")
+        window_row.addWidget(self.window_browser_combo)
+        window_row.addWidget(self.window_login_btn)
+        window_row.addStretch()
+        window_inner.addLayout(window_row)
+        layout.addWidget(window_group)
+
         # Local browser cookie extraction
         extract_group = QGroupBox("Import Cookies from Local Browser (Recommended)")
         extract_group.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
@@ -5053,6 +5087,9 @@ class AuthPage(QWidget):
             for field_key, _ in AUTH_FIELDS:
                 value = auth.get(field_key, "")
                 self._inputs[field_key].setText(str(value) if value else "")
+            # the browser's other cookies: not shown, but kept on Save
+            cookies = auth.get("cookies")
+            self._extra_cookies = dict(cookies) if isinstance(cookies, dict) else {}
 
             # Mask session cookie after loading
             sess = self._inputs.get("sess")
@@ -5066,17 +5103,20 @@ class AuthPage(QWidget):
             log.error(f"Failed to load auth: {e}")
             app_signals.status_message.emit(f"Failed to load auth: {e}")
 
-    def _save_auth(self):
-        """Save form values to auth.json."""
+    def _save_auth(self, quiet: bool = False):
+        """Save form values to auth.json. Quiet: no question and no message box
+        (the browser window login, which then tests the login). True when saved."""
         try:
             auth = {}
             for field_key, _ in AUTH_FIELDS:
                 auth[field_key] = self._inputs[field_key].text().strip()
+            if getattr(self, "_extra_cookies", None):
+                auth["cookies"] = dict(self._extra_cookies)
 
             # Warn about missing required fields but still allow save
             required = ["sess", "auth_id", "user_agent", "x-bc"]
             missing = [k for k in required if not auth.get(k)]
-            if missing:
+            if missing and not quiet:
                 reply = QMessageBox.warning(
                     self,
                     "Missing Fields",
@@ -5109,10 +5149,41 @@ class AuthPage(QWidget):
                 app_signals.auth_updated.emit()
             except Exception:
                 pass
-            QMessageBox.information(self, "Saved", "Authentication credentials saved successfully.")
+            if not quiet:
+                QMessageBox.information(self, "Saved", "Authentication credentials saved successfully.")
+            return True
         except Exception as e:
             log.error(f"Failed to save auth: {e}")
             QMessageBox.critical(self, "Error", f"Failed to save: {e}")
+            return False
+
+    def _open_window_login(self):
+        """OF-Scraper's own browser login: fill in, save and test what it read."""
+        from ofscraper.gui.dialogs.browser_window_login import BrowserWindowLoginDialog
+
+        browser = self.window_browser_combo.currentText()
+        if not browser:
+            return
+        self._set_browser_login_busy(True, f"Logging in with {browser}: close its window when done")
+        self.window_login_btn.setEnabled(False)
+        try:
+            dlg = BrowserWindowLoginDialog(browser, "onlyfans", self)
+            accepted = dlg.exec() == QDialog.DialogCode.Accepted and dlg.auth
+        finally:
+            self.window_login_btn.setEnabled(True)
+            self._set_browser_login_busy(False)
+        if accepted:
+            self._apply_window_login(dlg.auth, browser)
+
+    def _apply_window_login(self, auth: dict, browser: str):
+        for field_key, _ in AUTH_FIELDS:
+            self._inputs[field_key].setText(str(auth.get(field_key) or ""))
+        cookies = auth.get("cookies")
+        self._extra_cookies = dict(cookies) if isinstance(cookies, dict) else {}
+        log.info(f"[GUI auth] logged in with {browser}; saving and testing the login")
+        if self._save_auth(quiet=True):
+            app_signals.status_message.emit(f"Logged in with {browser}: login saved, testing it")
+            self._test_credentials()
 
     def _test_credentials(self):
         """Validate the currently entered credentials against the live OF API."""
@@ -5232,6 +5303,8 @@ class AuthPage(QWidget):
 
     def _apply_browser_credentials(self, creds: dict):
         """Populate auth fields from credentials captured by BrowserLoginDialog."""
+        # a new session: the old one's other cookies don't go with it
+        self._extra_cookies = {}
         mapping = {
             "sess": "sess",
             "auth_id": "auth_id",
@@ -5446,6 +5519,8 @@ class AuthPage(QWidget):
 
     def _apply_cookie_import_result(self, result: dict):
         """Apply extracted cookies to the form and show Import Results / follow-ups."""
+        # a new session: the old one's other cookies don't go with it
+        self._extra_cookies = {}
         cookies = cookie_allowlist.filter_cookie_map(
             dict(result.get("cookies") or {}),
             keep_meta=True,

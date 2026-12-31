@@ -190,6 +190,7 @@ The same docs you are reading on GitHub, inside the app (they come with the patc
 Manage the credentials OF-Scraper uses to connect to OnlyFans (the Fansly tab has its own page: see [Fansly authentication](#fansly-authentication)). Each option has a **?** button that jumps to the matching Help section:
 
 - **Credentials** — paste `sess` / `auth_id` / `auth_uid` / user-agent / `x-bc` manually from DevTools
+- **Log in in a browser window** *(3.20.0)* — OF-Scraper's own browser login (the command line's **Log In With …**): pick an installed browser (Chrome, Edge, Brave, Vivaldi, Chromium, Firefox, LibreWolf; Safari on a Mac) and press **Log in…**. It opens with an empty profile of its own, deleted afterwards. Log in, finish any age or ID check, then close the window: the login is saved and tested. It also saves OnlyFans' signing rule (`signing_rule.json` in the config folder), which OF-Scraper falls back on when no published dynamic rule works. **Cancel** closes that browser without using the login
 - **Import Cookies** *(recommended when already logged in)* — read allowlisted cookies from the selected browser profile on disk (Zen/Firefox on Windows; any listed browser on Linux). Chrome-family **Import Cookies** is Linux-only on Windows builds
   - **User-Agent** — filled to match the selected browser: live `navigator.userAgent` when the browser is available via remote debugging, otherwise the install / profile Gecko user agent
 
@@ -212,7 +213,7 @@ Manage the credentials OF-Scraper uses to connect to OnlyFans (the Fansly tab ha
 </details>
 
 - **Login in App Browser…** — embedded Chromium window inside the app (`PyQt6-WebEngine`)
-- Cookie allowlist + restrictive `auth.json` file permissions — only auth cookies/headers are kept; unrelated browser cookies are dropped
+- Cookie allowlist + restrictive `auth.json` file permissions — only auth cookies/headers are kept, plus OnlyFans' other cookies under `cookies` (3.20.0 sends them with its requests; a browser window login brings them, and **Save** keeps them); unrelated browser cookies are dropped
 - Cancel support for Import Cookies and browser login, plus an optional hard login timeout
 
 If scraping fails with an auth error, the GUI will offer a direct link to jump to this page. Footer **Auth / Config / Key** health chips also surface auth problems at a glance.
@@ -255,9 +256,10 @@ Two ways to capture credentials by logging in (plus Import Cookies / manual past
 
 </details>
 
-The Fansly tab's **Authentication** page needs an authorization token and the user agent of the browser it came from. Three ways to fill them:
+The Fansly tab's **Authentication** page needs an authorization token and the user agent of the browser it came from. Four ways to fill them:
 
-- **Log in with browser** — log in to fansly.com in the built-in browser; the GUI reads the session token when you're signed in
+- **Log in in a browser window** *(3.20.0)* — pick an installed browser and press **Log in…**: log in to fansly.com in the window that opens (an empty profile of its own, deleted afterwards), then close it. The token and user agent are saved and tested
+- **Log in with the built-in browser** — log in to fansly.com in the built-in browser; the GUI reads the session token when you're signed in
 - **Import from browser** — pick a browser on this computer that is signed in to fansly.com (Firefox, Zen, LibreWolf, Floorp, Waterfox, Chrome, Edge, Brave, Opera, Vivaldi or Chromium) and click **Import from browser**. It reads the token from that browser's saved site data and checks it
 - **By hand** — in your browser's developer tools on fansly.com: **Application → Local Storage → `session_active_session` → `token`**, plus that browser's user agent
 

@@ -90,8 +90,9 @@ def filter_cookie_map(
     return out
 
 
-def sanitize_auth_dict(auth: Mapping[str, Any] | None) -> dict[str, str]:
-    """Return a flat auth.json dict with only allowlisted keys (strings)."""
+def sanitize_auth_dict(auth: Mapping[str, Any] | None) -> dict[str, Any]:
+    """Return a flat auth.json dict with only allowlisted keys (strings), and
+    the site's other browser cookies under "cookies" when there are any."""
     if not auth:
         return {k: "" for k in ("sess", "auth_id", "auth_uid", "user_agent", "x-bc")}
     raw = dict(auth)
@@ -113,7 +114,16 @@ def sanitize_auth_dict(auth: Mapping[str, Any] | None) -> dict[str, str]:
         }
 
     # Drop anything outside the allowlist.
-    return {k: str(cleaned.get(k) or "") for k in AUTH_FILE_KEYS}
+    out: dict[str, Any] = {k: str(cleaned.get(k) or "") for k in AUTH_FILE_KEYS}
+    # GUI patch: upstream 3.20.0 keeps the browser's other OnlyFans cookies
+    # (a browser login brings them) and sends them with each request; they
+    # were dropped here on every save
+    import ofscraper.utils.auth.data as auth_data
+
+    extra = auth_data.get_cookies(raw)
+    if extra:
+        out["cookies"] = extra
+    return out
 
 
 def harden_auth_file_permissions(path) -> None:

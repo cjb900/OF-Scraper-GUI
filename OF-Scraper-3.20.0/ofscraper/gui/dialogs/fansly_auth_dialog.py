@@ -198,7 +198,7 @@ class FanslyAuthPage(QWidget):
 
         intro = QLabel(
             "Fansly needs the authorization token of a signed-in session and the user agent "
-            "of the browser it came from. Log in with the built-in browser, import them from a "
+            "of the browser it came from. Log in in a browser window or the built-in browser, import them from a "
             "browser on this computer that is signed in to Fansly, or paste them: "
             "in your browser's developer tools on fansly.com, Application → Local Storage → "
             "session_active_session → token."
@@ -240,7 +240,7 @@ class FanslyAuthPage(QWidget):
         layout.addWidget(group)
 
         buttons = QHBoxLayout()
-        self.browser_btn = StyledButton("Log in with browser", primary=True)
+        self.browser_btn = StyledButton("Log in with the built-in browser")
         self.browser_btn.clicked.connect(self._browser_login)
         buttons.addWidget(self.browser_btn)
         self.save_btn = StyledButton("Save && Test")
@@ -266,6 +266,34 @@ class FanslyAuthPage(QWidget):
         buttons.addWidget(folder_btn)
         buttons.addStretch()
         layout.addLayout(buttons)
+
+        # GUI patch: OF-Scraper's own browser login (the auth menu's "Log In With ...")
+        window_group = compact_group(QGroupBox("Log in in a browser window"))
+        window_layout = QVBoxLayout(window_group)
+        window_info = QLabel(
+            "Opens an installed browser with an empty profile of its own (deleted afterwards). "
+            "Log in to Fansly there, then close the window: the login is saved and tested."
+        )
+        window_info.setWordWrap(True)
+        window_info.setProperty("hint", True)
+        window_layout.addWidget(window_info)
+        window_row = QHBoxLayout()
+        from ofscraper.gui.dialogs import browser_window_login as bwl
+
+        self.window_browser_combo = QComboBox()
+        found = bwl.browsers()
+        self.window_browser_combo.addItems(list(found))
+        window_row.addWidget(self.window_browser_combo)
+        self.window_login_btn = StyledButton("Log in…", primary=True)
+        self.window_login_btn.clicked.connect(self._window_login)
+        if not found:
+            self.window_browser_combo.setEnabled(False)
+            self.window_login_btn.setEnabled(False)
+            self.window_login_btn.setToolTip(f"No browser for this was found: {bwl.SUPPORTED}")
+        window_row.addWidget(self.window_login_btn)
+        window_row.addStretch()
+        window_layout.addLayout(window_row)
+        layout.addWidget(window_group)
 
         import_group = compact_group(QGroupBox("Import from a browser on this computer"))
         import_row = QHBoxLayout(import_group)
@@ -415,6 +443,24 @@ class FanslyAuthPage(QWidget):
             return
         self.token_input.setText(dialog.token)
         self.ua_input.setText(dialog.user_agent)
+        self._save_and_test()
+
+    def _window_login(self):
+        from ofscraper.gui.dialogs.browser_window_login import BrowserWindowLoginDialog
+
+        browser = self.window_browser_combo.currentText()
+        if not browser:
+            return
+        self.window_login_btn.setEnabled(False)
+        try:
+            dialog = BrowserWindowLoginDialog(browser, "fansly", self)
+            accepted = dialog.exec() == QDialog.DialogCode.Accepted and dialog.auth
+        finally:
+            self.window_login_btn.setEnabled(True)
+        if not accepted:
+            return
+        self.token_input.setText(dialog.auth.get("authorization_token") or "")
+        self.ua_input.setText(dialog.auth.get("user_agent") or "")
         self._save_and_test()
 
     def _import_from_browser(self):

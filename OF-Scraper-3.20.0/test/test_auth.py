@@ -325,3 +325,36 @@ def test_auth_schema_strips_cookie_name_prefixes():
     assert cleaned["auth_id"] == "42"
     assert cleaned["auth_uid"] == "99"
 
+
+
+def test_saving_auth_keeps_the_browser_s_extra_cookies(monkeypatch, tmp_path):
+    # a browser login (and auth.json's "cookies") brings the site's other
+    # cookies, which the requests send; the patch's allowlist dropped them
+    import json
+
+    import ofscraper.utils.auth.file as auth_file
+
+    auth_path = tmp_path / "auth.json"
+    monkeypatch.setattr(auth_file.common_paths, "get_auth_file", lambda: auth_path)
+    auth_file.write_auth(
+        {
+            "sess": "a-sess-value", "auth_id": "42", "auth_uid": "", "user_agent": "ua",
+            "x-bc": "an-x-bc-value", "cookies": {"fp": "abc", "st": "def", "bad name": "x"},
+            "something_else": "dropped",
+        }
+    )
+    saved = json.loads(auth_path.read_text(encoding="utf-8"))
+    assert saved["cookies"] == {"fp": "abc", "st": "def"}
+    assert "something_else" not in saved
+    assert saved["sess"] == "a-sess-value"
+
+
+def test_saving_auth_without_extra_cookies_writes_no_cookies_entry(monkeypatch, tmp_path):
+    import json
+
+    import ofscraper.utils.auth.file as auth_file
+
+    auth_path = tmp_path / "auth.json"
+    monkeypatch.setattr(auth_file.common_paths, "get_auth_file", lambda: auth_path)
+    auth_file.write_auth({"sess": "a-sess-value", "auth_id": "42", "user_agent": "ua", "x-bc": "x"})
+    assert "cookies" not in json.loads(auth_path.read_text(encoding="utf-8"))

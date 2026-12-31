@@ -1646,11 +1646,12 @@ The creator is found from each post or conversation, so several creators can be 
 <a id="auth-root"></a>
 ## Authentication
 
-The **Authentication** page stores OnlyFans session values in your profile `auth.json`. You can fill them in four ways (each has a **(?)** button on the page):
+The **Authentication** page stores OnlyFans session values in your profile `auth.json`. You can fill them in five ways (each has a **(?)** button on the page, except the browser window login, described below):
 
 | Option | Best when… |
 |---|---|
 | [Credentials](#auth-credentials) | You already copied values from DevTools |
+| [Log in in a browser window](#auth-login-browser-window) (3.20.0) | You want OF-Scraper's own login, which also saves OnlyFans' signing rule |
 | [Import Cookies](#auth-import-cookies) | You are already logged in (Zen/Firefox on Windows; any browser on Linux) |
 | [Login in System Browser](#auth-login-system-browser) | You want a real browser window (any browser in the dropdown, including Chrome on Windows) |
 | [Login in App Browser](#auth-login-app-browser) | You want an embedded window inside the app |
@@ -1658,6 +1659,17 @@ The **Authentication** page stores OnlyFans session values in your profile `auth
 After any method succeeds, click **Save**, then optionally **Test Credentials**.
 
 **Select Browser** (under Import Cookies) is shared: it chooses which browser **Import Cookies** reads from disk, and which browser **Login in System Browser** launches. On Windows, Chrome-family items may be labeled **Import: Linux only** — that limit applies only to **Import Cookies**, not to System Browser login.
+
+<a id="auth-login-browser-window"></a>
+### Log in in a browser window
+
+OF-Scraper's own browser login (`ofscraper/utils/auth/utils/browser_login.py`; the command line's auth menu entry **Log In With <browser>**), on both tabs.
+
+- The list shows the browsers OF-Scraper finds: Chrome, Edge, Brave, Vivaldi, Chromium, Firefox, LibreWolf, and Safari on a Mac. On Linux they're found on `PATH` (Flatpak and Snap browsers without a command there aren't listed); without a screen there are none, and the button is off
+- The browser opens with a new, empty profile in the temp folder (`ofscraper-login-…`), deleted afterwards. Chromium browsers are read over their DevTools port while the window is open; Firefox and LibreWolf from their profile files after it closes
+- The login is read when you close the window, as an age or ID check can come after logging in. **Cancel** ends the login's browser and drops what it read
+- OnlyFans: the five fields are filled in, `auth.json` is saved with OnlyFans' other cookies (`cookies`), and **Test Credentials** runs. The site's signing rule is saved in `signing_rule.json` in the config folder, for when no published dynamic rule works. Fansly: the token and user agent are filled in, then **Save & Test**
+- **Save** keeps `auth.json`'s `cookies` entry; Import Cookies and the other logins start a new session, so they clear it
 
 <a id="auth-credentials"></a>
 ### Credentials (manual entry)
