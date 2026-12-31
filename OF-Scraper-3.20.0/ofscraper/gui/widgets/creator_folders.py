@@ -1,9 +1,16 @@
-"""The per-creator folders editor: config.json's ``creator_options``.
+"""The folder override editors: config.json's ``creator_options`` and
+``type_options``.
 
-Each entry is keyed by a creator's username (matched without regard to case)
-or account ID (which keeps working after a rename, and wins over the
-username), and can set ``save_location``, ``dir_format`` and ``file_format``.
-A field left empty comes from ``type_options``, then ``file_options``.
+Each entry can set ``save_location``, ``dir_format`` and ``file_format``. A
+creator's entry wins over a type's, which wins over ``file_options``, field by
+field.
+
+- ``creator_options`` is keyed by a creator's username (matched without regard
+  to case) or account ID (which keeps working after a rename, and wins over
+  the username).
+- ``type_options`` is keyed by a post area, a media type or ``livestreams``,
+  matched without regard to case (``post`` means ``timeline``, ``message``
+  means ``messages``).
 """
 
 from __future__ import annotations
@@ -11,10 +18,12 @@ from __future__ import annotations
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
     QAbstractItemView,
+    QComboBox,
     QFileDialog,
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QStyledItemDelegate,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -24,26 +33,85 @@ from PyQt6.QtWidgets import (
 from ofscraper.gui.widgets.styled_button import StyledButton
 
 FIELDS = ("save_location", "dir_format", "file_format")
-COLUMNS = ("Creator (username or ID)", "Save Location", "Directory Format", "File Format")
+FIELD_COLUMNS = ("Save Location", "Directory Format", "File Format")
+COLUMNS = ("Creator (username or ID)", *FIELD_COLUMNS)
+# a username or account ID holds none of these
+NOT_IN_A_CREATOR = set("{}/\\") | {" ", "\t"}
 
 
 def normalized_key(name) -> str:
     return str(name or "").strip().lstrip("@").strip()
 
 
-class CreatorFoldersEditor(QWidget):
-    def __init__(self, parent=None):
+def creator_name_problem(name) -> str | None:
+    """Why this isn't a creator's username or account ID, or None."""
+    text = normalized_key(name)
+    if any(ch in NOT_IN_A_CREATOR for ch in text):
+        return "isn't a username or account ID (it holds a space, /, \\, { or })"
+    return None
+
+
+def type_key(name) -> str:
+    """A type_options name as upstream compares it (post is timeline)."""
+    from ofscraper.utils.config.naming_check import type_name
+
+    return type_name(name)
+
+
+def type_suggestions() -> list[str]:
+    """The names a type_options entry is usually given."""
+    from ofscraper.utils.config.naming_check import MEDIA_TYPES, POST_AREAS
+
+    return sorted(POST_AREAS) + sorted(MEDIA_TYPES) + ["livestreams"]
+
+
+class _ChoiceDelegate(QStyledItemDelegate):
+    """The key column as an editable list: a suggestion or anything typed."""
+
+    def __init__(self, choices, parent=None):
+        super().__init__(parent)
+        self._choices = list(choices)
+
+    def createEditor(self, parent, option, index):
+        box = QComboBox(parent)
+        box.setEditable(True)
+        box.addItems(self._choices)
+        return box
+
+    def setEditorData(self, editor, index):
+        editor.setCurrentText(index.data() or "")
+
+    def setModelData(self, editor, model, index):
+        model.setData(index, editor.currentText().strip())
+
+
+class FolderOverridesEditor(QWidget):
+    """A table of entries: a key column, then the three fields."""
+
+    #: what the rows are called on the buttons and in the folder dialog
+    noun = "entry"
+    key_column = "Name"
+    mask_keys = False
+    key_tooltip = ""
+    fallback_hint = "Leave empty to use the setting from File Options."
+
+    def __init__(self, parent=None, *, choices=None):
         super().__init__(parent)
         self._original: dict = {}
         self._privacy = False
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        self.table = QTableWidget(0, len(COLUMNS))
-        self.table.setHorizontalHeaderLabels(COLUMNS)
+        columns = (self.key_column, *FIELD_COLUMNS)
+        self.table = QTableWidget(0, len(columns))
+        self.table.setHorizontalHeaderLabels(columns)
+        if self.key_tooltip:
+            self.table.horizontalHeaderItem(0).setToolTip(self.key_tooltip)
         self.table.verticalHeader().setVisible(False)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.table.setMinimumHeight(200)
+        if choices:
+            self.table.setItemDelegateForColumn(0, _ChoiceDelegate(choices, self.table))
         head = self.table.horizontalHeader()
         head.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
         head.setStretchLastSection(True)
@@ -53,7 +121,7 @@ class CreatorFoldersEditor(QWidget):
         self.table.itemSelectionChanged.connect(self._update_buttons)
         layout.addWidget(self.table)
         row = QHBoxLayout()
-        self.add_btn = StyledButton("Add creator")
+        self.add_btn = StyledButton(f"Add {self.noun}")
         self.add_btn.clicked.connect(self.add_row)
         self.folder_btn = StyledButton("Choose save location…")
         self.folder_btn.clicked.connect(self._choose_folder)
@@ -63,18 +131,27 @@ class CreatorFoldersEditor(QWidget):
             row.addWidget(b)
         row.addStretch()
         layout.addLayout(row)
-        self.privacy_note = QLabel("Privacy mode is on: the names and paths are hidden. Turn it off to edit them.")
+        hidden = "the names and paths are" if self.mask_keys else "the paths are"
+        self.privacy_note = QLabel(f"Privacy mode is on: {hidden} hidden. Turn it off to edit them.")
         self.privacy_note.setWordWrap(True)
         self.privacy_note.setProperty("hint", True)
         self.privacy_note.hide()
         layout.addWidget(self.privacy_note)
         self._update_buttons()
 
+    # --- how keys are read and compared (overridden) ---------------------------------
+
+    def clean_key(self, name) -> str:
+        return str(name or "").strip()
+
+    def compare_key(self, name) -> str:
+        return self.clean_key(name).lower()
+
     # --- the values ----------------------------------------------------------------
 
     def set_entries(self, entries, privacy: bool = False):
-        """Show config.json's creator_options (anything that isn't an object of
-        strings is kept as it was, and not shown)."""
+        """Show the entries (anything that isn't an object is kept as it was,
+        and not shown)."""
         from ofscraper.gui.utils.privacy_mode import display_or_mask, mask_username
 
         self._original = dict(entries) if isinstance(entries, dict) else {}
@@ -85,7 +162,8 @@ class CreatorFoldersEditor(QWidget):
                 continue
             values = [str(name)] + [entry.get(f) if isinstance(entry.get(f), str) else "" for f in FIELDS]
             if self._privacy:
-                values = [mask_username(values[0]), display_or_mask(values[1]), values[2], values[3]]
+                key = mask_username(values[0]) if self.mask_keys else values[0]
+                values = [key, display_or_mask(values[1]), values[2], values[3]]
             self._append(values)
         editable = not self._privacy
         self.table.setEditTriggers(
@@ -96,8 +174,8 @@ class CreatorFoldersEditor(QWidget):
         self._update_buttons()
 
     def entries(self) -> dict:
-        """creator_options as the table has them. Empty fields are left out, and
-        so are rows without a creator or without any field. Fields the GUI
+        """The entries as the table has them. Empty fields are left out, and
+        so are rows without a name or without any field. Fields the GUI
         doesn't edit, and entries that weren't objects, are kept."""
         if self._privacy:
             return dict(self._original)
@@ -105,16 +183,16 @@ class CreatorFoldersEditor(QWidget):
             name: entry for name, entry in self._original.items() if not isinstance(entry, dict)
         }
         originals = {
-            normalized_key(name).lower(): entry
+            self.compare_key(name): entry
             for name, entry in self._original.items() if isinstance(entry, dict)
         }
         for r in range(self.table.rowCount()):
             values = [self._text(r, c) for c in range(len(COLUMNS))]
-            name = normalized_key(values[0])
+            name = self.clean_key(values[0])
             if not name:
                 continue
             kept = {
-                k: v for k, v in (originals.get(name.lower()) or {}).items() if k not in FIELDS
+                k: v for k, v in (originals.get(self.compare_key(name)) or {}).items() if k not in FIELDS
             }
             fields = {f: v for f, v in zip(FIELDS, values[1:]) if v}
             if fields or kept:
@@ -122,13 +200,13 @@ class CreatorFoldersEditor(QWidget):
         return out
 
     def duplicate_names(self) -> list[str]:
-        """Creators listed twice (names match without regard to case). None in
-        Privacy mode: the table can't be edited then, and masked names look alike."""
+        """Names listed twice (as compare_key compares them). None in Privacy
+        mode: the table can't be edited then, and masked names look alike."""
         if self._privacy:
             return []
         seen, dupes = set(), []
         for r in range(self.table.rowCount()):
-            name = normalized_key(self._text(r, 0)).lower()
+            name = self.compare_key(self._text(r, 0))
             if name and name in seen and name not in dupes:
                 dupes.append(name)
             seen.add(name)
@@ -148,9 +226,7 @@ class CreatorFoldersEditor(QWidget):
         for c, text in enumerate(values):
             item = QTableWidgetItem(text)
             if c > 0:
-                item.setToolTip(
-                    "Leave empty to use the setting from File Options (or type_options)."
-                )
+                item.setToolTip(self.fallback_hint)
             self.table.setItem(r, c, item)
 
     def _text(self, row, column) -> str:
@@ -171,7 +247,7 @@ class CreatorFoldersEditor(QWidget):
         r = self._selected_row()
         if r is None:
             return
-        folder = QFileDialog.getExistingDirectory(self, "Save location for this creator", self._text(r, 1))
+        folder = QFileDialog.getExistingDirectory(self, f"Save location for this {self.noun}", self._text(r, 1))
         if folder:
             item = self.table.item(r, 1) or QTableWidgetItem()
             item.setText(folder)
@@ -184,3 +260,33 @@ class CreatorFoldersEditor(QWidget):
         self.folder_btn.setEnabled(editable and selected)
         self.remove_btn.setEnabled(editable and selected)
         self.table.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+
+
+class CreatorFoldersEditor(FolderOverridesEditor):
+    """creator_options: one row per creator."""
+
+    noun = "creator"
+    key_column = COLUMNS[0]
+    mask_keys = True
+    fallback_hint = "Leave empty to use the setting from Type Folders, then File Options."
+
+    def clean_key(self, name) -> str:
+        return normalized_key(name)
+
+
+class TypeFoldersEditor(FolderOverridesEditor):
+    """type_options: one row per post area, media type or livestreams."""
+
+    noun = "type"
+    key_column = "Type"
+    key_tooltip = "A post area (timeline, messages, stories…), a media type (videos, images, audios, text) or livestreams."
+    fallback_hint = (
+        "Leave empty to use the setting from File Options "
+        "(for livestreams, the livestream settings)."
+    )
+
+    def __init__(self, parent=None):
+        super().__init__(parent, choices=type_suggestions())
+
+    def compare_key(self, name) -> str:
+        return type_key(name)

@@ -63,6 +63,7 @@ Every page, option and setting of the GUI, one by one. The [GUI guide](gui-guide
   - [General](#config-general)
   - [File Options](#config-file-options)
   - [Creator Folders](#config-creator-folders)
+  - [Type Folders](#config-type-folders)
   - [Download](#config-download)
   - [Scripts](#config-scripts)
   - [Performance](#config-performance)
@@ -813,12 +814,24 @@ These placeholders can be used in **Directory Format** and **File Format**.
 Folders and file names for particular creators (3.20.0): `creator_options` at the top level of `config.json`.
 
 - **Creator**: a username, matched without regard to case (a leading `@` is dropped), or an account ID. The ID keeps working after the creator renames, and an entry under it wins over one under the username. Each tab has its own `config.json`, so an entry applies to that tab's site
-- **Save Location**, **Directory Format**, **File Format**: as on File Options, for this creator only. An empty field comes from `type_options`, then File Options, field by field. **Choose save location…** picks a folder for the selected row
+- **Save Location**, **Directory Format**, **File Format**: as on File Options, for this creator only. An empty field comes from Type Folders, then File Options, field by field. **Choose save location…** picks a folder for the selected row
 - For livestream recordings only **Save Location** applies; their folder and file names come from `type_options.livestreams` and the livestream settings
 - Files already downloaded stay where they are: **Tools → Rename files to the current name format** moves them to the new names
-- Save checks each entry as it checks File Options (a File Format needs `{filename}`, `{media_id}` or `{original_filename}`; a Directory Format must stay inside its save location), and refuses a creator listed twice. The same checks run before a scrape
+- Save checks each entry as it checks File Options (a File Format needs `{filename}`, `{media_id}` or `{original_filename}`; a Directory Format must stay inside its save location; an unknown placeholder such as `{yaer}` is refused), and refuses a creator listed twice and a name that can't be a username or account ID (one with a space, `/`, `\`, `{` or `}`). The same checks run before a scrape
 - Rows without a creator, or with every field empty, aren't saved. Fields the GUI doesn't show and entries that aren't objects are kept as they are
 - With **Privacy mode** on, the names and paths are hidden and the table can't be edited
+
+<a id="config-type-folders"></a>
+### Type Folders
+
+Folders and file names for a kind of post or media (3.20.0): `type_options` at the top level of `config.json`.
+
+- **Type**: a post area (`timeline`, `messages`, `archived`, `pinned`, `stories`, `highlights`, `streams`, `purchased`, `labels`, ...), the folder name an area is saved under (`posts` matches the timeline and pinned posts), a media type (`videos`, `images`, `audios`, `text`) or `livestreams`. The list offers these; any can be typed. Names match without regard to case; `post` means `timeline` and `message` means `messages`
+- A file uses its area's entry, then its area's folder name's, then its media type's: the first entry that sets a field wins. A Creator Folders entry wins over all of them, and an empty field comes from File Options
+- A `livestreams` entry is for recordings: its formats use the livestream placeholders (such as `{timestamp}`, not `{media_id}`), and its empty fields come from the livestream settings
+- Files already downloaded stay where they are: **Tools → Rename files to the current name format** moves them
+- Save refuses a type that would never be used (such as `videoz`), two spellings of one type (`post` and `timeline`), and the same format problems as Creator Folders (a `livestreams` File Format needs no `{media_id}`-style token). The same checks run before a scrape
+- With **Privacy mode** on, the paths are hidden and the table can't be edited
 
 <a id="config-download"></a>
 ### Download

@@ -185,6 +185,76 @@ def _template_escapes_root(template: str, root: pathlib.Path) -> Optional[str]:
     return None
 
 
+def _check_folder_overrides(cfg: Mapping[str, Any], root: pathlib.Path, result: "ValidationResult") -> None:
+    """creator_options and type_options entries, as file_options is checked:
+    each format's placeholders, a File Format's uniqueness token, a Directory
+    Format staying inside its save location; and each entry's name."""
+    try:
+        from ofscraper.utils.config import naming_check as nc
+    except Exception:
+        return
+    try:
+        from ofscraper.gui.utils.privacy_mode import mask_username
+    except Exception:
+        def mask_username(name):
+            return str(name)
+
+    try:
+        known_types = nc.known_type_names(config=dict(cfg))
+    except Exception:
+        known_types = None
+    for key, tab in (("creator_options", "Creator Folders"), ("type_options", "Type Folders")):
+        entries = cfg.get(key)
+        if not isinstance(entries, Mapping):
+            continue
+        for name, entry in entries.items():
+            if not isinstance(entry, Mapping):
+                continue
+            creator = key == "creator_options"
+            label = f"{tab} ({mask_username(str(name)) if creator else name})"
+            live = not creator and nc.type_name(name) in nc.LIVE_TYPE_KEYS
+            if creator:
+                from ofscraper.gui.widgets.creator_folders import creator_name_problem
+
+                why = creator_name_problem(name)
+                if why:
+                    result.errors.append(ValidationIssue(label, f"The name {why}."))
+            elif known_types is not None and nc.type_name(name) not in known_types:
+                result.errors.append(ValidationIssue(
+                    label,
+                    "isn't a post area, media type or livestreams, so it would never be used.",
+                ))
+            c_save = strip_path_quotes(str(entry.get("save_location") or "")).strip()
+            c_dir = str(entry.get("dir_format") or "").strip()
+            c_file = str(entry.get("file_format") or "").strip()
+            if "\0" in c_save:
+                result.errors.append(ValidationIssue(label, "Save Location contains invalid characters."))
+            for what, template, known in (
+                ("Directory Format", c_dir, nc.LIVE_PLACEHOLDERS if live else nc.DIR_PLACEHOLDERS),
+                ("File Format", c_file, nc.LIVE_PLACEHOLDERS if live else nc.FILE_PLACEHOLDERS),
+            ):
+                if not template:
+                    continue
+                problem = nc.template_problem(
+                    template, known, nc.LIVE_EFFECT if live else nc.DOWNLOAD_EFFECT
+                )
+                if problem:
+                    result.errors.append(ValidationIssue(label, f"{what} {problem}"))
+            if c_file and not live and not file_format_has_unique_token(c_file):
+                result.errors.append(ValidationIssue(label, f"File Format: {_UNIQUE_TOKEN_HELP}"))
+            if c_dir:
+                c_root = root
+                if c_save and "{" not in c_save:
+                    c_root = pathlib.Path(c_save).expanduser()
+                    try:
+                        c_root = c_root.resolve(strict=False)
+                    except OSError:
+                        pass
+                esc = _template_escapes_root(c_dir, c_root)
+                if esc:
+                    result.errors.append(ValidationIssue(label, f"Directory Format: {esc}"))
+
+
 def validate_config(config: Optional[Mapping[str, Any]] = None) -> ValidationResult:
     """Validate file/path-related config. Loads disk config when ``config`` is None."""
     result = ValidationResult()
@@ -245,37 +315,8 @@ def validate_config(config: Optional[Mapping[str, Any]] = None) -> ValidationRes
         if esc:
             result.errors.append(ValidationIssue("Directory Format", esc))
 
-    # GUI patch: per-creator folders (creator_options), as for file_options
-    creators = cfg.get("creator_options")
-    if isinstance(creators, Mapping):
-        for name, entry in creators.items():
-            if not isinstance(entry, Mapping):
-                continue
-            try:
-                from ofscraper.gui.utils.privacy_mode import mask_username
-
-                shown = mask_username(str(name))
-            except Exception:
-                shown = str(name)
-            label = f"Creator Folders ({shown})"
-            c_save = strip_path_quotes(str(entry.get("save_location") or "")).strip()
-            c_dir = str(entry.get("dir_format") or "").strip()
-            c_file = str(entry.get("file_format") or "").strip()
-            if "\0" in c_save:
-                result.errors.append(ValidationIssue(label, "Save Location contains invalid characters."))
-            if c_file and not file_format_has_unique_token(c_file):
-                result.errors.append(ValidationIssue(label, f"File Format: {_UNIQUE_TOKEN_HELP}"))
-            if c_dir:
-                c_root = root
-                if c_save and "{" not in c_save:
-                    c_root = pathlib.Path(c_save).expanduser()
-                    try:
-                        c_root = c_root.resolve(strict=False)
-                    except OSError:
-                        pass
-                esc = _template_escapes_root(c_dir, c_root)
-                if esc:
-                    result.errors.append(ValidationIssue(label, f"Directory Format: {esc}"))
+    # GUI patch: per-creator and per-type folders, as for file_options
+    _check_folder_overrides(cfg, root, result)
 
     if metadata:
         # Metadata often uses {configpath}/{profile}/... — confine under config home when possible.

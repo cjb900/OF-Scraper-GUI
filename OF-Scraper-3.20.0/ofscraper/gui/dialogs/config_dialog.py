@@ -221,6 +221,7 @@ class ConfigPage(QWidget):
         _add_tab(self._create_general_tab(), "General")
         _add_tab(self._create_file_tab(), "File Options")
         _add_tab(self._create_creator_folders_tab(), "Creator Folders")
+        _add_tab(self._create_type_folders_tab(), "Type Folders")
         _add_tab(self._create_download_tab(), "Download")
         _add_tab(self._create_scripts_tab(), "Scripts")
         _add_tab(self._create_performance_tab(), "Performance")
@@ -240,6 +241,7 @@ class ConfigPage(QWidget):
                 "General": "config-general",
                 "File Options": "config-file-options",
                 "Creator Folders": "config-creator-folders",
+                "Type Folders": "config-type-folders",
                 "Download": "config-download",
                 "Scripts": "config-scripts",
                 "Performance": "config-performance",
@@ -602,11 +604,43 @@ class ConfigPage(QWidget):
 
     def _on_privacy_mode_changed(self, enabled: bool):
         self._apply_privacy_mask(bool(enabled))
-        # the creator folders: shown masked (and read-only) or as they are,
+        # the folder overrides: shown masked (and read-only) or as they are,
         # keeping edits not saved yet
-        editor = getattr(self, "creator_folders", None)
-        if editor is not None:
+        for _key, editor in self._folder_editors():
             editor.set_entries(editor.entries(), privacy=bool(enabled))
+
+    def _folder_editors(self):
+        """(config.json key, editor) for the folder override tabs."""
+        return [
+            (key, editor)
+            for key, editor in (
+                ("creator_options", getattr(self, "creator_folders", None)),
+                ("type_options", getattr(self, "type_folders", None)),
+            )
+            if editor is not None
+        ]
+
+    def _create_type_folders_tab(self):
+        """GUI patch: config.json's type_options, per-type folders."""
+        from ofscraper.gui.widgets.creator_folders import TypeFoldersEditor
+
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        note = QLabel(
+            "Folders and file names for a post area (timeline, messages, stories…), a media "
+            "type (videos, images, audios, text) or livestreams. A file uses its area's entry, "
+            "then the entry for its area's folder name, then its media type's: the first that "
+            "sets a field wins. A Creator Folders entry wins over these, and an empty field "
+            "comes from File Options. Files already downloaded stay where they are (Tools → "
+            "Rename files to the current name format moves them). A livestreams entry uses the "
+            "livestream placeholders, and its empty fields come from the livestream settings."
+        )
+        note.setWordWrap(True)
+        note.setProperty("subheading", True)
+        layout.addWidget(note)
+        self.type_folders = TypeFoldersEditor()
+        layout.addWidget(self.type_folders, 1)
+        return page
 
     def _create_creator_folders_tab(self):
         """GUI patch: config.json's creator_options, per-creator folders."""
@@ -617,7 +651,8 @@ class ConfigPage(QWidget):
         note = QLabel(
             "Folders and file names for particular creators. Name a creator by username "
             "(any case) or account ID: the ID keeps working after a rename, and wins over "
-            "the username. An empty field comes from File Options. Files already downloaded "
+            "the username, and an entry here wins over Type Folders. An empty field comes from "
+            "Type Folders, then File Options. Files already downloaded "
             "stay where they are (Tools → Rename files to the current name format moves them). "
             "For livestream recordings only the save location applies."
         )
@@ -1561,16 +1596,14 @@ class ConfigPage(QWidget):
                 for rt in resp:
                     flat[f"resp_{rt}"] = resp.get(rt, rt)
 
-            # per-creator folders (creator_options)
-            if getattr(self, "creator_folders", None) is not None:
+            # per-creator and per-type folders (creator_options, type_options)
+            for key, editor in self._folder_editors():
                 try:
                     from ofscraper.gui.utils.privacy_mode import is_privacy_mode
 
-                    self.creator_folders.set_entries(
-                        config.get("creator_options"), privacy=is_privacy_mode()
-                    )
+                    editor.set_entries(config.get(key), privacy=is_privacy_mode())
                 except Exception as e:
-                    log.debug(f"[GUI] creator folders not loaded: {e}")
+                    log.debug(f"[GUI] {key} not loaded: {e}")
             # Careful mode and full scans: the GUI's env file, not config.json
             if hasattr(self, "careful_check"):
                 try:
@@ -2164,20 +2197,21 @@ class ConfigPage(QWidget):
                     resp[rt] = w.text() or rt
             config["responsetype"] = resp
 
-            # per-creator folders (creator_options)
-            editor = getattr(self, "creator_folders", None)
-            if editor is not None:
+            # per-creator and per-type folders (creator_options, type_options)
+            for key, editor in self._folder_editors():
                 dupes = editor.duplicate_names()
                 if dupes:
+                    what = "creators" if key == "creator_options" else "types"
+                    tab = "Creator Folders" if key == "creator_options" else "Type Folders"
                     QMessageBox.warning(
-                        self, "Creator Folders",
-                        "These creators are listed more than once: " + ", ".join(dupes)
+                        self, tab,
+                        f"These {what} are listed more than once: " + ", ".join(dupes)
                         + ". Keep one row for each.",
                     )
                     return
                 folders = editor.entries()
-                if folders or "creator_options" in config:
-                    config["creator_options"] = folders
+                if folders or key in config:
+                    config[key] = folders
 
             # Validate before write (uniqueness tokens, path confinement, etc.)
             try:
