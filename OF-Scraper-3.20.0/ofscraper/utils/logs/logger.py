@@ -49,6 +49,8 @@ def get_shared_logger(name=None):
 def clearHandlers(name=None):
     log = logging.getLogger(name or "shared")
     for handler in log.handlers[:]:
+        if type(handler).__name__ in ("GUILogHandler", "_GUILogHandler"):
+            continue
         try:
             log.removeHandler(handler)
             # shared with the other loggers, and used again: see other.py

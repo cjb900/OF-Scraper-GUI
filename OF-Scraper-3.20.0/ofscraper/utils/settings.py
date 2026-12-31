@@ -182,6 +182,11 @@ def merged_settings():
     merged.block_sticker_ads = bool(config_data.get_block_sticker_ads())
     merged.block_blurred_previews = bool(config_data.get_block_blurred_previews())
     merged.neg_filter = list(args.neg_filter or [])
+    # --self-media-only for this run, else download_options.self_media_only
+    # (the GUI patch's "Only mine")
+    merged.self_media_only = bool(getattr(args, "self_media_only", False)) or bool(
+        config_data.get_self_media_only()
+    )
 
     # --- Lists ---
     def _listhelper(out):
@@ -206,6 +211,8 @@ def merged_settings():
     if not naming_check.space_replacer_ok(merged.space_replacer):
         # "/" would make folders, and a backslash or ":" can't be in a name
         merged.space_replacer = " "
+    # replace: a look-alike for each character a file name can't hold
+    merged.forbidden_characters = config_data.get_forbidden_characters()
     merged.text_length = (
         args.textlength
         if args.textlength is not None
@@ -228,6 +235,15 @@ def merged_settings():
     merged.photo_preview_fallback = str(
         config_data.get_photo_preview_fallback()
     ).strip().lower() in ("true", "1")
+    merged.drm_duration_match_threshold = (
+        config_data.get_drm_duration_match_threshold()
+        if hasattr(config_data, "get_drm_duration_match_threshold")
+        else 0.98
+    )
+    # GUI: name text (.txt) files from post caption instead of File Format / post id
+    merged.text_filename_from_post = bool(
+        getattr(args, "text_filename_from_post", False)
+    )
 
     dl_limit = (
         args.download_limit

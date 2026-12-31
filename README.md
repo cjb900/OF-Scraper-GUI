@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <img alt="OF-Scraper 3.19.0" src="https://img.shields.io/badge/OF--Scraper-3.19.0-3b82f6">
+  <img alt="OF-Scraper 3.20.0" src="https://img.shields.io/badge/OF--Scraper-3.20.0-3b82f6">
   <img alt="Python 3.11+" src="https://img.shields.io/badge/Python-3.11%2B-3776ab?logo=python&logoColor=white">
   <img alt="PyQt6" src="https://img.shields.io/badge/GUI-PyQt6-41cd52?logo=qt&logoColor=white">
   <img alt="Windows, Linux, Docker" src="https://img.shields.io/badge/runs%20on-Windows%20%7C%20Linux%20%7C%20Docker-6b7280">
@@ -31,10 +31,10 @@
 
 A self-contained Python script that patches an installed (non-binary) copy of [OF-Scraper](https://github.com/datawhores/OF-Scraper) to add a full **PyQt6 GUI**, opened with `ofscraper --gui`.
 
-**Supported OF-Scraper versions:** `3.19.0` (`patch_ofscraper_3.19.0_gui.py`, recommended: OnlyFans and Fansly) and `3.14.7` (`patch_ofscraper_3.14.7_gui.py`, OnlyFans only).
+**Supported OF-Scraper versions:** `3.20.0` (`patch_ofscraper_3.20.0_gui.py`, recommended: OnlyFans and Fansly) and `3.14.7` (`patch_ofscraper_3.14.7_gui.py`, OnlyFans only).
 
 > [!WARNING]
-> New features go into the **3.19.0** patch. The **3.17.1**, **3.18.0**, **3.18.1** and **3.18.2** patches are no longer updated: run the 3.19.0 patch script (or **Update now**) to move to it. The patches for **3.12.9**, **3.14.3** and **3.14.5** are still in the repository but have not been updated and may not work properly. See [Versions](docs/versions.md).
+> New features go into the **3.20.0** patch. The **3.17.1**, **3.18.0**, **3.18.1**, **3.18.2** and **3.19.0** patches are no longer updated: run the 3.20.0 patch script (or **Update now**) to move to it. The patches for **3.12.9**, **3.14.3** and **3.14.5** are still in the repository but have not been updated and may not work properly. See [Versions](docs/versions.md).
 
 <p align="center">
   <img src="docs/images/Select-Action-OnlyFans.png" width="600" alt="Select Action on the OnlyFans tab (3.17.1): Download content from a user (with the User Lists box), like/unlike, download + like/unlike, scrape by URL, Update metadata, Download all purchased content, and the Check Modes">
@@ -64,7 +64,9 @@ A self-contained Python script that patches an installed (non-binary) copy of [O
 - **Dry run** (3.18.2 and later): see what a download would get before anything is downloaded or changed
 - **Sync to Stash** (3.19.0): fill [Stash](https://stashapp.cc) with the creators, dates, captions, links and tags of your downloads, from the Tools page, or by itself after each scrape
 - **.nfo files for Jellyfin, Kodi and Emby** (3.19.0): a checkbox in Configuration writes the caption, date and creator of each downloaded video next to it
-- **Media in messages you sent** (3.19.0): a checkbox in Configuration also downloads what you sent a creator, not only what they sent you
+- **Media in messages you sent** (3.19.0): Configuration also downloads what you sent a creator, not only what they sent you, or (3.20.0) only what you sent
+- **Ads in images** (3.20.0): skip promo stickers, tip menus and blurred teasers as they download, and find the ones already downloaded with **Tools → Scan downloads for ads**
+- **Import OF-DL history** (3.20.0): Tools copies OF-DL's download history, so its downloads aren't downloaded again
 - **Optional PostgreSQL database** (3.18.0 and later): every creator, on both sites, in one database on a server you run
 - **DRM key creation**, profiles, database merging, daemon mode (it can pick up new subscriptions before each run), scrape history, CSV export and more
 - **Plugins** (experimental): AI image tagging, an AI assistant, live stream capture and trial-link scanning
@@ -105,11 +107,11 @@ More detail: [Install](docs/install.md).
 
 More detail: [Prerequisites](docs/install.md#prerequisites).
 
-1. Download the patch script for your OF-Scraper version from this repository, e.g. `patch_ofscraper_3.19.0_gui.py`.
+1. Download the patch script for your OF-Scraper version from this repository, e.g. `patch_ofscraper_3.20.0_gui.py`.
 2. Run it. It finds your OF-Scraper install (or offers to install it), backs up the files it changes, installs PyQt6 (and on Linux the [system libraries](docs/install.md#linux-system-libraries) Qt needs), and applies the patch:
 
    ```bash
-   python patch_ofscraper_3.19.0_gui.py
+   python patch_ofscraper_3.20.0_gui.py
    ```
   <img src="docs/images/patch-success.png" width="700" alt="patch_ofscraper_3.17.1_gui.py on Windows (pipx install): ofscraper 3.17.1 found, GUI dependencies already installed, patch v482 applied to 156 files with a backup, &quot;Patch applied successfully.&quot; and the offer to launch the GUI">
 
@@ -123,9 +125,9 @@ More detail: [Prerequisites](docs/install.md#prerequisites).
 
 4. In the GUI, pick the **OnlyFans** or **Fansly** tab, then: **Authentication** → log in or import your sign-in; **Configuration** → set your Save Location and FFmpeg path; then **Scraper** → pick an action and go. Each tab has its own settings, so set up both if you use both sites.
 
-**Coming from an older patch (3.14.7, 3.17.1, 3.18.0, 3.18.1 or 3.18.2)?** Run the 3.19.0 patch script the same way. It upgrades OF-Scraper to 3.19.0 with the same method you installed it with (pip, pipx or uv) and keeps your settings, login and databases. Coming from 3.14.7, the first time, the OnlyFans tab offers to move your downloads from the default folder into `OnlyFans/` next to Fansly's folder; a Save Location you set yourself is never changed.
+**Coming from an older patch (3.14.7, 3.17.1, 3.18.0, 3.18.1, 3.18.2 or 3.19.0)?** Run the 3.20.0 patch script the same way. It upgrades OF-Scraper to 3.20.0 with the same method you installed it with (pip, pipx or uv) and keeps your settings, login and databases. Coming from 3.14.7, the first time, the OnlyFans tab offers to move your downloads from the default folder into `OnlyFans/` next to Fansly's folder; a Save Location you set yourself is never changed.
 
-To update later, use **Update now** in the GUI or download the newer patch script and run it again. To undo the patch: `python patch_ofscraper_3.19.0_gui.py --restore /path/to/backup`. All options: [Install](docs/install.md).
+To update later, use **Update now** in the GUI or download the newer patch script and run it again. To undo the patch: `python patch_ofscraper_3.20.0_gui.py --restore /path/to/backup`. All options: [Install](docs/install.md).
 
 ## Docker
 

@@ -684,6 +684,7 @@ After the model list loads, a **Reload Models** button appears in the navigation
 - **Promo**: Whether the model has claimable promos.
 - **Free Trial**: Filter models that have free trials.
 - **Last Seen**: Visible/Hidden state.
+- **Restricted** (3.20.0): creators you've restricted on OnlyFans: **Restricted Only** or **Not Restricted**. Same as `--restricted only` / `skip`; it starts at what `OFSC_RESTRICTED_USERS` says. Fansly creators count as not restricted.
 
 <a id="models-filters-price"></a>
 #### Price Range
@@ -814,7 +815,11 @@ These placeholders can be used in **Directory Format** and **File Format**.
 - **Verify All Integrity (`download_options.verify_all_integrity`)**: Also integrity-check non-DRM video/audio (DRM merges are always checked).
 - **Save Preview When Photo Is Gone (`download_options.photo_preview_fallback`)**: on by default from the 3.19.0 patch (off before it); a config.json without the key shows it ticked. Some old OnlyFans photos have an empty full-size file (*the server sent an empty reply (200)*). When the post has no downloaded copy of the photo, save OnlyFans' smaller preview instead (usually 760 px wide), named as the full file plus `_preview`, and count it as downloaded. A photo OnlyFans lists twice, once as an empty copy, never needs it: the empty copy counts as skipped (v540). Env: `OFSC_PHOTO_PREVIEW_FALLBACK` (default `true` in 3.19.0).
 - **Write .nfo Files for Videos (`download_options.nfo`)** (3.19.0): off by default. After each creator's downloads, writes an `.nfo` file next to each downloaded video that has none: the post's caption, date and creator, which Jellyfin, Kodi and Emby read. Same as `--nfo` on every run. Env: `OFSC_NFO`.
-- **Download Media in Messages I Sent (`download_options.filter_self_media`)** (3.19.0 patch v556): off by default. Also downloads the photos, videos and audio in messages you sent to a creator, not only the ones the creator sent you, into the same Messages folder; on Fansly too. Ticking it saves `filter_self_media` as `false` (the key says skip, the box says download). It also covers your own profile's media, if you scrape your own account. While the `OFSC_FILTER_SELF_MEDIA` environment variable is set, in your environment or an env file, it decides instead and the box is greyed out. Messages already scraped are found again only when the next scrape of Messages looks back far enough.
+- **Download Media in Messages (`download_options.filter_self_media`, `download_options.self_media_only`)** (a checkbox from patch v556, a choice from v557): whose photos, videos and audio in messages are downloaded, on Fansly too.
+  - **Only the creator's** (the default): not the ones in messages you sent (`filter_self_media` `true`).
+  - **The creator's and mine**: also the ones in messages you sent to a creator, into the same Messages folder (`filter_self_media` `false`).
+  - **Only mine**: only the ones in messages you sent, as `--self-media-only` (3.20.0) on every run (`self_media_only` `true`). Use it with the Messages area.
+  - It also covers your own profile's media, if you scrape your own account. While the `OFSC_FILTER_SELF_MEDIA` environment variable is set, in your environment or an env file, it decides instead and the choice is greyed out. Messages already scraped are found again only when the next scrape of Messages looks back far enough.
 - **DRM Duration Match % (`download_options.drm_duration_match_threshold`)**: Post-download quality gate for remuxed media (see below). Default **98**.
 
 #### DRM Duration Match % (what it does)
@@ -826,6 +831,7 @@ After FFmpeg merges DRM audio + video (and for non-DRM media when **Verify All I
   - the file is at most **1.0 second** shorter than expected (OnlyFans often reports whole seconds; remux/ffprobe can be a few tenths short — e.g. expected 12s, actual 11.71s).
 - **Also rejects** empty or tiny junk files (&lt; ~1 KB or ~0 seconds long), even before the percent check matters.
 - **On failure**: the bad file is deleted and the download is marked **failed** so it can be retried (see the post-run failure summary).
+- OF-Scraper 3.20.0's own check (`OFSC_INTEGRITY_TOLERANCE`, a number of seconds either way) isn't used with the GUI patch: this percentage takes its place, so setting that variable changes nothing.
 
 | Match % | Effect |
 |--------|--------|
@@ -882,6 +888,9 @@ Note: older GUI builds incorrectly wrote `scripts_options` (typo). Saving from t
 
 Content filtering settings:
 - **Block Ads (`content_filter_options.block_ads`)**
+- **Block Ads in Images (`content_filter_options.block_sticker_ads`)** (3.20.0): off by default. Skips free downloaded images that are ads: tilted `@username` promo stickers and light screenshots of text. With [Tesseract OCR](https://github.com/tesseract-ocr/tesseract) installed it also reads each free image and skips tip menus and other selling text; a sticker with the creator's own handle is kept. The tooltip says whether Tesseract was found. A skipped image is marked as a permanent skip.
+- **Block Blurred Previews (Images) (`content_filter_options.block_blurred_previews`)** (3.20.0): off by default. Skips heavily blurred free teaser preview images; a blurred corner watermark doesn't count. A skipped image is marked as a permanent skip.
+- To find ads already downloaded, use **Tools → Scan downloads for ads**.
 - **Max/Min File Size (`content_filter_options.file_size_max` / `file_size_min`)**
   - Examples: `500MB`, `2GB`, or `0` for no limit
 - **Max/Min Length (seconds) (`content_filter_options.length_max` / `length_min`)**
@@ -1514,6 +1523,8 @@ Tools that change something only report at first. Their second button (**Mark mi
 - **Move files after a username change** (`move_creator_files`): moves a creator's files from an old name's folder to the current one.
 - **Find files that overwrote each other** (`recover_collisions`): finds downloads saved to the same name; Apply marks them for download again.
 - **Show creators' past usernames** (`creator_names`): every name each creator has been seen with.
+- **Scan downloads for ads** (`scan_ads`, 3.20.0): looks through a creator's (or **All creators**') downloaded images for the ads **Block Ads in Images** and **Block Blurred Previews** skip. **Move them to _quarantined_ads** moves them into `_quarantined_ads` in the download folder, keeping their folders, and marks them in the database so they aren't downloaded again; delete them from there once you've checked. The options leave out stickers or blurred previews. `user_data.db` files only, not PostgreSQL.
+- **Import OF-DL history** (`import_ofdl`, 3.20.0, OnlyFans tab only): copies OF-DL's download history into this profile's databases, so what OF-DL downloaded isn't downloaded again. Choose OF-DL's folder (the one that holds `__user_data__`); **Path maps** (`RECORDED=HERE`, one a line) are for files moved since. A media counts only if its file is on disk with the recorded name and size. **Import the history** copies each database to its backup folder first; running it again adds nothing twice. `user_data.db` files only, not PostgreSQL.
 - **List creators I bought from** (`--list-paid-creators`, 3.19.0, OnlyFans tab only): every creator you bought anything from, with their account id and the number of posts and messages bought, expired and deleted accounts included. It reads your purchases from OnlyFans; nothing is downloaded or changed. Runs as `python -m ofscraper --list-paid-creators --site onlyfans` with the tab's config and profile.
 - **Sync to Stash** (`stash_sync`, 3.19.0): fills Stash with the creators, studio, dates, captions, links and tags of the downloads, for one creator or **All creators** (the tab's `.data` folder, or `--postgres --site` with PostgreSQL). **Write to Stash** applies it after a preview; nothing already set in Stash is changed. Settings, kept per tab in `gui_settings.json` (`tool_fields.stash_sync`): **Stash address** (`STASH_URL`, default `http://localhost:9999/graphql`; the address the browser shows works too: `/graphql` is added when missing, and `http://` when there's no scheme), **API key** (`STASH_API_KEY`, passed in the environment only), **Path maps** (`--path-map LOCAL=STASH`, one a line). Options: `--scan` (with Write to Stash), `--organized`, `--no-tags`. **Sync after each scrape** (`stash_sync_after_scrape` in `gui_settings.json`: `enabled` and the saved `--organized`/`--no-tags` choices) runs it with `--scan --apply` after each scrape and daemon pass that downloaded or updated metadata (not a dry run), for the creators that finished: their `user_data.db` files, or `--creator` names with PostgreSQL. A failure is a warning in the log. **Check my setup** gets the saved address and key, so **Also test the login** checks Stash too. OF-Scraper's own guide: `STASH.md` in the 3.19.0 source.
 
@@ -1546,7 +1557,7 @@ If the window disappears or freezes (especially during model load while changing
 2. Turn on **Verbose Log** (sidebar) for a fuller session transcript next time.
 3. When reporting a crash, include the last ~30 lines of the breadcrumb file and your GUI patch id (sidebar version → About).
 
-Log files hide your login cookies, signed links and Discord webhook token (a webhook shows as `discord.com/api/webhooks/1234.../{hidden}`). Logs from before patch v505 can hold the full webhook address: if you shared one, make a new webhook in Discord and paste it into Configuration.
+Log files hide your login cookies, signed links and Discord webhook (a webhook shows as `discord.com/api/webhooks/{hidden}`). Logs from before patch v505 can hold the full webhook address: if you shared one, make a new webhook in Discord and paste it into Configuration.
 
 In **Docker**, the same folder is on the mounted config volume. The entrypoint also appends GUI stdout/stderr to `logging/gui-docker.log` and **restarts** the GUI after exit (`GUI_RESTART_DELAY`). Open noVNC at port **6699**.
 

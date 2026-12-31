@@ -316,7 +316,7 @@ A saved change applies straight away, including to **Test Credentials** (for exa
 
 </details>
 
-- **Download** — free space minimum, auto-resume, post count limit, media type filter (Images / Audios / Videos / Text); **DRM Duration Match %**, Verify All Integrity, **Save Preview When Photo Is Gone** (save OnlyFans' smaller preview of a photo whose full-size file is empty; on by default from the 3.19.0 patch), **Write .nfo Files for Videos** (3.19.0: an `.nfo` file with the caption, date and creator next to each downloaded video, for Jellyfin, Kodi and Emby), **Download Media in Messages I Sent** (also download the media in messages you sent to a creator, not only theirs; off by default), FFmpeg path
+- **Download** — free space minimum, auto-resume, post count limit, media type filter (Images / Audios / Videos / Text); **DRM Duration Match %**, Verify All Integrity, **Save Preview When Photo Is Gone** (save OnlyFans' smaller preview of a photo whose full-size file is empty; on by default from the 3.19.0 patch), **Write .nfo Files for Videos** (3.19.0: an `.nfo` file with the caption, date and creator next to each downloaded video, for Jellyfin, Kodi and Emby), **Download Media in Messages** (only the creator's, the default; the creator's and the ones you sent; or only the ones you sent), FFmpeg path
   - **DRM Duration Match %** (default **98**) — after remux, rejects truncated/empty files vs expected duration (higher = stricter). DRM merges always use this gate; enable **Verify All Integrity** to apply it to non-DRM media too
   - **FFmpeg Path** — required to merge DRM audio/video and for duration checks. FFmpeg **6 or newer** works (including 8). If you run into issues with a version above **7.1.1**, use **7.1.1**
   - Automatic resilience: stall timeout/retry, stricter `.part` finalize, media/DRM host allowlist (`onlyfans.com` / `cloudfront.net` + **Media Host Suffixes**), paths confined under Save Location
@@ -352,7 +352,7 @@ A saved change applies straight away, including to **Test Credentials** (for exa
 </details>
 
 - **Content** — file size limits, duration limits, ad blocking
-  - **Block Ads**; min/max file size (e.g. `500MB`, `2GB`, or `0` for no limit); min/max length in **seconds**
+  - **Block Ads**, **Block Ads in Images** and **Block Blurred Previews** (3.20.0: promo stickers, selling text with Tesseract OCR, blurred teasers); min/max file size (e.g. `500MB`, `2GB`, or `0` for no limit); min/max length in **seconds**
 
 <details><summary>Screenshot</summary>
 
@@ -581,6 +581,8 @@ The **🧰 Tools** page (3.18.2 and later) runs OF-Scraper's tools for the tab's
 | **Move files after a username change** (`move_creator_files`) | Lists the files in the folder of a creator's old username | **Move the files** to the current name's folder and update the database |
 | **Find files that overwrote each other** (`recover_collisions`) | Finds downloads that were saved to the same file name, where one replaced the other | **Mark them for download**: the next scrape gets each one again. Writes an undo file |
 | **Show creators' past usernames** (`creator_names`) | Every username each creator account has been seen with | — |
+| **Scan downloads for ads** (`scan_ads`, 3.20.0) | Lists a creator's (or all creators') downloaded images that are ads: promo stickers, selling text (with Tesseract OCR) and blurred previews | **Move them to _quarantined_ads**, marked so they aren't downloaded again |
+| **Import OF-DL history** (`import_ofdl`, 3.20.0, OnlyFans tab only) | Reports what of OF-DL's download history (from the folder you choose) would be copied | **Import the history** into this profile's databases, so OF-DL's downloads aren't downloaded again |
 | **List creators I bought from** (`--list-paid-creators`, 3.19.0, OnlyFans tab only) | Every creator you bought anything from, with their account id and how many posts and messages you bought, expired and deleted accounts included. Reads your purchases from OnlyFans; nothing is downloaded | — |
 | **Sync to Stash** (`stash_sync`, 3.19.0) | Fills [Stash](https://stashapp.cc) with the creators, studio, dates, captions, links and tags of the creator's downloads (Fansly posts and messages also get a gallery). Pick a creator or **All creators**. The preview asks Stash what would change. Settings: **Stash address** (as your browser shows it, e.g. `http://localhost:9999`), **API key** (only if Stash has a password), **Path maps** (when Stash sees the folders at other paths, e.g. Stash in Docker: `D:\OnlyFans=/data`, one a line); options: **Have Stash scan the download folders first**, **Mark them as organized**, **Don't add tags**; **Sync after each scrape** (below) | **Write to Stash**: fills empty fields and creates missing performers, studios, tags and galleries. Nothing already set in Stash is changed |
 
@@ -1054,6 +1056,7 @@ When you pick a check mode on **Select Action**, a **Check options** box with tw
 | `-d` / `--daemon <minutes>`, `--refresh-users`, `-dp` / `--daemon-ping` | Daemon mode, its interval, refreshing the creator list, the Discord ping |
 | `-dc` / `--discord <level>` | Discord updates and level (needs a webhook in Configuration) |
 | `-ts` / `-es`, `-ro` / `-rf`, `-po` / `-psk`, `-fo` / `-fs`, `-lo` / `-ls` | Select Models filters: Status, Renewal, Promo, Free trial, Last seen |
+| `--restricted any` / `only` / `skip` | Select Models filter: Restricted |
 | `-cpn` / `--current-price-min`, `-cpm` / `--current-price-max` | Select Models price range |
 | `-st` / `--sort`, `-ds` / `--desc` | Select Models sort order |
 

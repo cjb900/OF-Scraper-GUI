@@ -136,6 +136,30 @@ async def following_ids(c, my_account_id, limit=None):
     return out
 
 
+async def subscribed_ids(c):
+    """Account ids of the creators the signed-in account is subscribed to
+    (the web app's Subscriptions page reads ``subscriptions``).
+
+    Subscribing doesn't follow a creator, so these aren't always among
+    ``following_ids``. Returns [] when the reply can't be read: the list of
+    followed accounts is still used then.
+    """
+    try:
+        data = await get_json(c, "subscriptions")
+    except Exception as e:
+        log.debug(f"Fansly subscriptions not read: {e}")
+        return []
+    items = data.get("subscriptions") if isinstance(data, dict) else data
+    out = []
+    for item in items if isinstance(items, list) else []:
+        if not isinstance(item, dict):
+            continue
+        account_id = item.get("accountId")
+        if account_id and str(account_id) not in out:
+            out.append(str(account_id))
+    return out
+
+
 async def lists(c):
     """The account's own lists (``id``, ``label``, ``itemCount``). An empty ``itemId`` asks for all of
     them; with an account id it gives only the lists that account is on."""

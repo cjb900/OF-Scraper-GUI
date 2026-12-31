@@ -10,7 +10,6 @@ import ofscraper.data.api.profile as profile
 import ofscraper.filters.media.filters as helpers
 import ofscraper.utils.ads as ads
 import ofscraper.utils.config.data as data
-import ofscraper.utils.of_env.of_env as of_env
 import ofscraper.utils.settings as settings
 from ofscraper.utils.config.naming_check import RESPONSETYPE_KEYS
 
@@ -348,7 +347,7 @@ class Post(base.base):
     def formatted_date(self):
         if not self.date:
             return None
-        return arrow.get(self.date).format("YYYY-MM-DD HH:mm:ss")
+        return arrow.get(self.date).to("local").format("YYYY-MM-DD HH:mm:ss")
 
     @property
     def value(self):
@@ -387,13 +386,15 @@ class Post(base.base):
     @property
     def media(self) -> list[Media.Media]:
         """Returns a list of all viewable media objects for this post."""
+        from ofscraper.utils.separate import skip_self_media
+
         if (
             int(self.fromuser) != int(self.model_id)
-            and of_env.getattr("FILTER_SELF_MEDIA")
+            and skip_self_media()
             and not settings.self_media_only()
         ):
-            # a message the account sent: its media is kept only with the
-            # FILTER_SELF_MEDIA setting off, or with --self-media-only
+            # a message the account sent: its media is kept only with
+            # download_options.filter_self_media off, or with --self-media-only
             return []
         return [x for x in self.all_media if x.canview is True]
 

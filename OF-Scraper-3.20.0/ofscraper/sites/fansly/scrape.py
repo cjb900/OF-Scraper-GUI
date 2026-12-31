@@ -15,7 +15,7 @@ from ofscraper.sites.fansly import api, normalize
 log = logging.getLogger("shared")
 
 # the post areas Fansly supports; others are skipped for Fansly profiles
-AREAS = ("Timeline", "Messages", "Purchased", "Labels")
+AREAS = ("Profile", "Timeline", "Messages", "Purchased", "Labels")
 
 
 @contextlib.asynccontextmanager
@@ -153,6 +153,22 @@ async def label_pages(c, label, model_id):
                 yield page
 
 
+async def get_profile(model_id, username, c=None):
+    """The creator's avatar and banner as "Profile" items (read fresh, as
+    their links are signed and expire)."""
+    async with _session(c) as c:
+        accounts = await api.accounts_by_id(c, [model_id])
+    account = next(
+        (a for a in accounts or [] if str(a.get("id")) == str(model_id)), None
+    )
+    if not account:
+        log.info(f"No Fansly account for {username}: no avatar or banner to download")
+        return []
+    found = normalize.profile_items(account)
+    log.debug(f"Fansly profile: {len(found)} pictures for {username}")
+    return found
+
+
 async def get_paid_posts(model_id, username, c=None):
     async with _session(c) as c:
         found = await api.purchases(c, model_id)
@@ -178,23 +194,29 @@ async def get_models_by_id(ids, c=None):
     return [normalize.model(a) for a in accounts if a.get("id") and a.get("username")]
 
 
-def _list_names():
-    """``--user-list`` names other than the built-in ones, and ``--black-list`` names, lowercase."""
+def _list_names(userlists=None, blacklists=None):
+    """``--user-list`` names other than the built-in ones, and ``--black-list`` names, lowercase.
+    Names given here are used instead of the run's (the GUI passes the ones on its page)."""
     from ofscraper.managers.model import ModelManager
 
-    s = settings.get_settings()
+    s = settings.get_settings() if userlists is None or blacklists is None else None
     built_in = ModelManager.built_in_lists("RESERVED", "ACTIVE", "EXPIRED")
-    chosen = ModelManager.user_lists(s)
-    black = {str(x).strip().lower() for x in (getattr(s, "blacklist", None) or []) if str(x).strip()}
+    if userlists is None:
+        chosen = ModelManager.user_lists(s)
+    else:
+        chosen = {str(x).strip().lower() for x in userlists if str(x).strip()}
+    if blacklists is None:
+        blacklists = getattr(s, "blacklist", None) or []
+    black = {str(x).strip().lower() for x in blacklists if str(x).strip()}
     # a built-in name beside a Fansly list means every followed creator, so the list adds nothing
     custom = set() if chosen & built_in else chosen
     return custom, black
 
 
-async def list_scope(c=None):
+async def list_scope(c=None, userlists=None, blacklists=None):
     """The creators ``--user-list`` and ``--black-list`` choose on Fansly: (ids to keep, or None for
     every followed creator; ids to leave out). Lists are matched by name, case ignored, or by id."""
-    custom, black = _list_names()
+    custom, black = _list_names(userlists, blacklists)
     if not custom and not black:
         return None, set()
     async with _session(c) as c:
@@ -216,7 +238,7 @@ async def list_scope(c=None):
         return keep, await members(black)
 
 
-async def get_models(usernames=None, c=None, lists=False):
+async def get_models(usernames=None, c=None, lists=False, userlists=None, blacklists=None):
     """Creators to scrape, as OnlyFans-shaped model dicts.
 
     With usernames: every value goes to ``account?usernames=``, and the
@@ -227,13 +249,18 @@ async def get_models(usernames=None, c=None, lists=False):
     With ``lists``, ``--user-list`` and ``--black-list`` apply: a Fansly list
     named there chooses its members instead of every followed account, and
     the members of a black list are left out.
+    ``userlists`` / ``blacklists`` give the list names instead of the run's
+    settings, and imply ``lists``: the GUI passes the names on its page. An
+    empty ``userlists`` means every followed creator.
     """
     import ofscraper.utils.me as me_util
 
     usernames = [str(u) for u in (usernames or []) if u and u != "ALL"]
     ids = [u for u in usernames if u.isdigit()]
+    if userlists is not None or blacklists is not None:
+        lists = True
     async with _session(c) as c:
-        keep, skip = await list_scope(c) if lists else (None, set())
+        keep, skip = await list_scope(c, userlists, blacklists) if lists else (None, set())
         if usernames:
             accounts = list(await api.accounts_by_username(c, usernames))
             if ids:
@@ -245,7 +272,15 @@ async def get_models(usernames=None, c=None, lists=False):
                 if str(a.get("id")) not in seen and not seen.add(str(a.get("id")))
             ]
         else:
-            ids = sorted(keep) if keep is not None else await api.following_ids(c, me_util.get_id())
+            if keep is not None:
+                ids = sorted(keep)
+            else:
+                # followed and subscribed creators: subscribing doesn't follow
+                # on Fansly, so a subscription can be missing from following
+                ids = list(await api.following_ids(c, me_util.get_id()))
+                for account_id in await api.subscribed_ids(c):
+                    if account_id not in ids:
+                        ids.append(account_id)
             accounts = await api.accounts_by_id(c, ids) if ids else []
     if skip:
         log.info(f"Leaving out {sum(str(a.get('id')) in skip for a in accounts)} creators on a --black-list list")

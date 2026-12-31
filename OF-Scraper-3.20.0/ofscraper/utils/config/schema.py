@@ -13,6 +13,7 @@ def get_current_config_schema(config: dict = None) -> dict:
         ): data.get_main_profile(config=config),
         "metadata": data.get_metadata(config=config),
         "discord": data.get_discord(config=config),
+        "discord_avatars": data.get_discord_avatars(config=config),
         "file_options": {
             "save_location": common_paths.get_save_location(config=config, raw=True),
             "dir_format": data.get_dirformat(config=config),
@@ -23,6 +24,18 @@ def get_current_config_schema(config: dict = None) -> dict:
             "text_type_default": data.get_textType(config=config),
             "forbidden_characters": data.get_forbidden_characters(config=config),
             "truncation_default": data.get_truncation(config=config),
+            "override_image_extension": data.get_override_image_extension(
+                config=config
+            ),
+            "override_video_extension": data.get_override_video_extension(
+                config=config
+            ),
+            "override_audio_extension": data.get_override_audio_extension(
+                config=config
+            ),
+            "image_extension": data.get_image_extension(config=config),
+            "video_extension": data.get_video_extension(config=config),
+            "audio_extension": data.get_audio_extension(config=config),
             "filename_collision": data.get_filename_collision(config=config),
         },
         "live_options": {
@@ -43,6 +56,11 @@ def get_current_config_schema(config: dict = None) -> dict:
             "verify_all_integrity": data.get_verify_all_integrity(config=config),
             "photo_preview_fallback": data.get_photo_preview_fallback(config=config),
             "nfo": data.get_nfo(config=config),
+            "filter_self_media": data.get_filter_self_media(config=config),
+            "self_media_only": data.get_self_media_only(config=config),
+            "drm_duration_match_threshold": data.get_drm_duration_match_threshold(
+                config=config
+            ),
         },
         "binary_options": {
             "ffmpeg": data.get_ffmpeg(config=config),
@@ -67,6 +85,11 @@ def get_current_config_schema(config: dict = None) -> dict:
         },
         "advanced_options": {
             "dynamic-mode-default": data.get_dynamic(config=config),
+            "api_path": data.get_api_path(config=config),
+            "dynamic_rules_manual": data.get_dynamic_rules_manual(config=config),
+            "dynamic_rules_url": data.get_dynamic_rules_url(config=config),
+            "media_host_suffixes": data.get_media_host_suffixes(config=config),
+            "api_endpoint_overrides": data.get_api_endpoint_overrides(config=config),
             "skip_unavailable_content": data.get_skip_unavailable_content(
                 config=config
             ),

@@ -20,6 +20,7 @@ import ofscraper.data.api.subscriptions.common as common
 import ofscraper.managers.manager as manager
 import ofscraper.utils.events as events
 import ofscraper.utils.of_env.of_env as of_env
+from ofscraper.utils import fetch_progress
 from ofscraper.utils.context.run_async import run
 from ofscraper.utils.live.updater import userlist
 
@@ -139,6 +140,8 @@ async def _fetch_subscription_page(c, endpoint_key, label, offset, *, strict=Fal
                 return [], False, 0
 
             response = await r.json_()
+            # a page arrived: the GUI's model-list timeout counts from the last one
+            fetch_progress.beat()
             subs = response.get("list", [])
             if subs:
                 fields.warn_missing(subs, fields.MODEL)

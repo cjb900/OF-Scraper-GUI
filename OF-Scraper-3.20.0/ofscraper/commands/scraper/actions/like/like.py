@@ -23,6 +23,25 @@ from ofscraper.classes.of.posts import Post
 
 log = logging.getLogger("shared")
 warning_str = "\n[red]Current Like rate can eat through the ~1000 like limit in ~1 hour\nIncreasing the rate could lead to getting logged out[/red]"
+
+# Set to a dict by the GUI before a like/unlike run to capture per-post results.
+# Keys are post IDs; values are "Liked", "Unliked", or "Failed".
+_GUI_LIKE_TRACKER = None
+
+
+def _gui_result(post_id, status):
+    """Record a like/unlike result for the GUI and show it in the table now."""
+    if _GUI_LIKE_TRACKER is None:
+        return
+    _GUI_LIKE_TRACKER[post_id] = status
+    try:
+        from ofscraper.gui.signals import app_signals
+
+        app_signals.posts_liked_updated.emit({post_id: status})
+    except Exception:
+        pass
+
+
 like_str = "Performing Like Action on {name}" + warning_str
 unlike_str = "Performing Unlike Action on {name}" + warning_str
 
@@ -127,27 +146,33 @@ def _toggle_requests(c, post: Post, model_id, liked: bool):
             of_env.getattr("MAX_SLEEP_DURATION_LIKE"),
         )
         mark, state, verb = post.mark_post_liked, "liked", "liking"
+        done = "Liked"
     else:
         sleep_duration = of_env.getattr("DOUBLE_TOGGLE_SLEEP_DURATION_LIKE")
         mark, state, verb = post.mark_post_unliked, "unliked", "unliking"
+        done = "Unliked"
     post.mark_like_attempt()
 
     favorited, id = _like_request(c, post.id, model_id)
     if favorited is None:
         mark(success=False)
+        _gui_result(id, "Failed")
         return 3
     if bool(favorited) == liked:
         log.debug(f"ID: {id} changed to {state}")
         mark()
+        _gui_result(id, done)
         return 1
     log.debug(f"ID: {id} was already {state}; {verb} it again")
     time.sleep(sleep_duration)
     favorited, _ = _like_request(c, id, model_id)
     if favorited is None or bool(favorited) != liked:
         mark(success=False)
+        _gui_result(id, "Failed")
         return 3
     log.debug(f"ID: {id} restored to {state}")
     mark()
+    _gui_result(id, done)
     return 2
 
 

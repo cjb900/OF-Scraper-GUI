@@ -190,3 +190,4 @@ def add_other_handler(log, clear=True):
             _start_listener(_open_log_file(formatter))
 
     return log
+
