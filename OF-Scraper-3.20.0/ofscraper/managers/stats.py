@@ -93,10 +93,12 @@ log = logging.getLogger("shared")
 
 
 def _format_bytes(total_bytes: int) -> str:
-    """Format byte counts consistently across per-creator and global summaries."""
-    if total_bytes > 1024 * 1024 * 1024:
-        return f"{total_bytes / (1024**3):.2f} GB"
-    return f"{total_bytes / (1024**2):.2f} MB"
+    """Format byte counts consistently across per-creator and global summaries.
+
+    GUI patch: in the GUI's units (humanfriendly, 1 GB = 1000 MB), as the
+    creator's line, the Discord card and the GUI's own summary show them.
+    3.20.0's own version divided by 1024**3 and still wrote GB."""
+    return format_size(max(0, int(total_bytes or 0)))
 
 
 def _styled(text: str, style: str, on: bool) -> str:
