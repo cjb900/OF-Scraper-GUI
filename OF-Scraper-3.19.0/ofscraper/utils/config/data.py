@@ -989,6 +989,21 @@ def get_nfo(config=None):
 
 
 @wrapper.config_reader
+def get_filter_self_media(config=None):
+    """True (the default) skips the media in messages the account sent, and
+    its own profile's media. OFSC_FILTER_SELF_MEDIA isn't a fallback here: it
+    would be saved into config.json. The run reads it in
+    separate.skip_self_media()."""
+    _note_reads("filter_self_media", "download_options.filter_self_media")
+    if config is False:
+        return True
+    value = _first_set(
+        config, "filter_self_media", "download_options.filter_self_media"
+    )
+    return value is None or str(value).strip().lower() not in ("false", "0")
+
+
+@wrapper.config_reader
 def get_drm_duration_match_threshold(config=None):
     """Minimum actual/expected duration ratio for DRM (and optional) integrity checks.
 

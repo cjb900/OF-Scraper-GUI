@@ -8,7 +8,6 @@ import arrow
 import ofscraper.db.operations_.wrapper as db_wrapper
 import ofscraper.utils.const as const
 import ofscraper.utils.me as me_util
-import ofscraper.utils.of_env.of_env as of_env
 import ofscraper.utils.separate as separate
 import ofscraper.utils.settings as settings
 from ofscraper.db.operations_.media import (
@@ -471,8 +470,10 @@ def seperate_self(media):
     """
     Filters out media that was posted by the user running the script.
     """
-    if not of_env.getattr("FILTER_SELF_MEDIA"):
-        log.debug("FILTER_SELF_MEDIA is disabled. Skipping self-media filtering.")
+    from ofscraper.utils.separate import skip_self_media
+
+    if not skip_self_media():
+        log.debug("filter_self_media is off. Skipping self-media filtering.")
         return media
 
     my_id = me_util.get_id()

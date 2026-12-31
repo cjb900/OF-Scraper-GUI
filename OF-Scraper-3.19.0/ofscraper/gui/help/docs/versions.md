@@ -96,6 +96,7 @@ Each patch script works with exactly one OF-Scraper version. To see which patch 
 | Tools: List creators I bought from (`--list-paid-creators`, OnlyFans) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ |
 | Tools: Sync to Stash (`stash_sync`; settings, All creators, PostgreSQL) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ |
 | Sync to Stash after each scrape (and daemon pass) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ |
+| Download media in messages you sent (a checkbox) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ |
 
 ¹ From 3.18.0 the GUI uses OF-Scraper's own **Allow duplicates**: media in several posts downloads once for each post. The separate *Also keep Messages + Purchased copies* box is gone.
 

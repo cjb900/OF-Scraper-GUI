@@ -51,6 +51,7 @@ def get_current_config_schema(config: dict = None) -> dict:
             "verify_all_integrity": data.get_verify_all_integrity(config=config),
             "photo_preview_fallback": data.get_photo_preview_fallback(config=config),
             "nfo": data.get_nfo(config=config),
+            "filter_self_media": data.get_filter_self_media(config=config),
             "drm_duration_match_threshold": data.get_drm_duration_match_threshold(
                 config=config
             ),

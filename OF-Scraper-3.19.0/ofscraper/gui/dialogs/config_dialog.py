@@ -299,6 +299,31 @@ class ConfigPage(QWidget):
         self._widgets[key] = w
         return w
 
+    def _note_self_media_variable(self):
+        """While OFSC_FILTER_SELF_MEDIA is set it decides, so the box is off."""
+        w = self._widgets.get("download_sent_media")
+        if w is None:
+            return
+        if w.property("base_tooltip") is None:
+            w.setProperty("base_tooltip", w.toolTip())
+        base = w.property("base_tooltip")
+        try:
+            from ofscraper.utils.separate import self_media_variable
+
+            variable = self_media_variable()
+        except Exception:
+            variable = None
+        w.setEnabled(variable is None)
+        if variable is None:
+            w.setToolTip(base)
+        else:
+            name, value = variable
+            w.setToolTip(
+                f"{name} is set ({value}), so it decides and this box can't.\n"
+                "Remove it from your environment or env files to use the box.\n\n"
+                + base
+            )
+
     def _add_combo(self, form, key, label, items, tooltip=""):
         w = QComboBox()
         w.addItems(items)
@@ -696,6 +721,17 @@ class ConfigPage(QWidget):
                 "After each creator's downloads, write an .nfo file next to each\n"
                 "downloaded video that has none: the post's caption, date and\n"
                 "creator, for Jellyfin, Kodi and Emby. Same as --nfo on every run."
+            ))
+        self._add_check(
+            form, "download_sent_media", "Download Media in Messages I Sent", False,
+            tooltip=(
+                "Also download the photos, videos and audio in messages you sent\n"
+                "to a creator, not only the ones they sent you. They go in the\n"
+                "same Messages folder. Off by default. Saved as\n"
+                "download_options.filter_self_media (false when this is ticked).\n"
+                "It also covers your own profile's media, if you scrape your own\n"
+                "account. The OFSC_FILTER_SELF_MEDIA environment variable wins\n"
+                "while it's set."
             ))
         self._add_check(form, "verify_all_integrity", "Verify All Integrity", False,
                         tooltip=(
@@ -1251,6 +1287,18 @@ class ConfigPage(QWidget):
                     for f in fields:
                         flat[f] = section.get(f, "")
 
+            # The box says "download"; the key says "skip"
+            # (download_options.filter_self_media)
+            try:
+                import ofscraper.utils.config.data as _config_data
+
+                flat["download_sent_media"] = not _config_data.get_filter_self_media(
+                    config=config
+                )
+            except Exception:
+                flat["download_sent_media"] = False
+            self._note_self_media_variable()
+
             # Legacy global override_file_extensions → enable all three types
             fo = config.get("file_options") if isinstance(config.get("file_options"), dict) else {}
             has_per_type = any(
@@ -1575,6 +1623,11 @@ class ConfigPage(QWidget):
             w = self._widgets.get("nfo")
             if w:
                 set_nested(config, "download_options", "nfo", w.isChecked())
+            w = self._widgets.get("download_sent_media")
+            if w:
+                set_nested(
+                    config, "download_options", "filter_self_media", not w.isChecked()
+                )
             w = self._widgets.get("drm_duration_match_percent")
             if w:
                 set_nested(
