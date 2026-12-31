@@ -206,3 +206,23 @@ def test_two_spellings_of_one_type_aren_t_saved(page):
     page._save_config()
     assert page.saved == []
     assert page.messages[-1][1] == "Type Folders" and "more than once" in page.messages[-1][2]
+
+
+# --- the messages ----------------------------------------------------------------------
+
+def test_the_invalid_message_names_the_tabs_to_fix(privacy):
+    from ofscraper.gui.utils.config_validation import where_to_fix
+
+    cfg = _base(types={"videoz": {"dir_format": "x"}})
+    assert where_to_fix(validate_config(cfg).errors) == "Open Configuration and fix them on the Type Folders tab."
+    cfg["file_options"]["file_format"] = "{date}.{ext}"
+    cfg["creator_options"] = {"a_creator": {"dir_format": "{yaer}"}}
+    assert where_to_fix(validate_config(cfg).errors) == (
+        "Open Configuration and fix them on these tabs: File Options, Creator Folders and Type Folders."
+    )
+
+
+def test_a_duplicate_is_named_by_every_spelling(qapp, privacy):
+    editor = TypeFoldersEditor()
+    editor.set_entries({"post": {"dir_format": "a"}, "timeline": {"dir_format": "b"}, "videos": {"dir_format": "c"}})
+    assert editor.duplicate_spellings() == ["post and timeline"]

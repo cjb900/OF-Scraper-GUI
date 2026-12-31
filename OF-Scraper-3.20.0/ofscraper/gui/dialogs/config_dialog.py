@@ -2199,13 +2199,13 @@ class ConfigPage(QWidget):
 
             # per-creator and per-type folders (creator_options, type_options)
             for key, editor in self._folder_editors():
-                dupes = editor.duplicate_names()
+                dupes = editor.duplicate_spellings()
                 if dupes:
                     what = "creators" if key == "creator_options" else "types"
                     tab = "Creator Folders" if key == "creator_options" else "Type Folders"
                     QMessageBox.warning(
                         self, tab,
-                        f"These {what} are listed more than once: " + ", ".join(dupes)
+                        f"These {what} are listed more than once: " + "; ".join(dupes)
                         + ". Keep one row for each.",
                     )
                     return

@@ -212,6 +212,20 @@ class FolderOverridesEditor(QWidget):
             seen.add(name)
         return dupes
 
+    def duplicate_spellings(self) -> list[str]:
+        """Each name listed twice, with every spelling used ("post and timeline")."""
+        groups: dict[str, list[str]] = {}
+        for r in range(self.table.rowCount()):
+            text = self.clean_key(self._text(r, 0))
+            spellings = groups.setdefault(self.compare_key(text), [])
+            if text and text not in spellings:
+                spellings.append(text)
+        out = []
+        for name in self.duplicate_names():
+            spellings = groups.get(name) or [name]
+            out.append(" and ".join(spellings) if len(spellings) > 1 else spellings[0])
+        return out
+
     # --- editing -------------------------------------------------------------------
 
     def add_row(self):

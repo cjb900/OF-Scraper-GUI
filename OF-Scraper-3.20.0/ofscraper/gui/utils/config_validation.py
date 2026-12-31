@@ -405,6 +405,30 @@ def validate_config(config: Optional[Mapping[str, Any]] = None) -> ValidationRes
     return result
 
 
+# the Configuration tab each issue's field is on, when it isn't File Options
+_FIELD_TABS = {
+    "Length filters": "Content",
+    "Download Filter": "Download",
+    "FFmpeg Path": "Advanced",
+}
+
+
+def where_to_fix(issues) -> str:
+    """The line after the issues: which Configuration tabs to open."""
+    tabs = []
+    for issue in issues:
+        field = str(getattr(issue, "field", ""))
+        if field.startswith(("Creator Folders", "Type Folders")):
+            tab = field.split(" (", 1)[0]
+        else:
+            tab = _FIELD_TABS.get(field, "File Options")
+        if tab not in tabs:
+            tabs.append(tab)
+    if len(tabs) <= 1:
+        return f"Open Configuration and fix them on the {tabs[0] if tabs else 'File Options'} tab."
+    return f"Open Configuration and fix them on these tabs: {', '.join(tabs[:-1])} and {tabs[-1]}."
+
+
 def show_config_validation_dialog(
     parent,
     result: ValidationResult,
@@ -425,8 +449,7 @@ def show_config_validation_dialog(
             "Configuration Invalid",
             f"Cannot {action} until these issues are fixed:\n\n"
             f"{result.format_errors()}\n\n"
-            "Open Configuration and update File Options (Save Location, "
-            "Directory Format, File Format).",
+            f"{where_to_fix(result.errors)}",
         )
         return False
 
