@@ -292,6 +292,10 @@ class LiveRecorder(QObject):
             return False
         self.values = normalized(values)
         self.store = type(self.store)()
+        # the named creators stay listed while they aren't live, as on the
+        # command line's live screen: without the mark a check drops them
+        if not self.values["all_creators"]:
+            self.store.mark_explicit(self.site, self.values["usernames"])
         self._announced.clear()
         self.poll.update(state="starting", error="", last_ok=None, next_at=None, online=0, targets=0)
         apply_args(self.values)

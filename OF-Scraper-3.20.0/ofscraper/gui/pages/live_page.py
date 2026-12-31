@@ -465,7 +465,13 @@ class LivePage(QWidget):
             parts.append("paused")
         elif poll["next_at"]:
             parts.append(f"next check in {max(0, int(poll['next_at'] - time.time()))} s")
-        who = f"Watching {poll['targets']} creator(s)" if poll["targets"] else "Watching"
+        if poll["targets"]:
+            who = f"Watching {poll['targets']} creator(s)"
+        elif self.recorder.values.get("all_creators"):
+            # Fansly says only who is live: the table lists just those
+            who = "Watching everyone you follow"
+        else:
+            who = "Watching"
         return f"{who}: " + ", ".join(parts) + "."
 
     def _refresh(self):

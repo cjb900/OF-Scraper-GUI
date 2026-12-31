@@ -344,3 +344,32 @@ def test_opening_the_page_saves_nothing(qapp, restore_args, stored):
         assert lr.SETTINGS_KEY not in stored
     finally:
         page.deleteLater()
+
+
+def test_named_creators_stay_listed_while_they_aren_t_live(qapp, restore_args):
+    rec, _ = _recorder(qapp, restore_args, all_creators=False, usernames=["alice"])
+    try:
+        site = rec.site
+        _from_thread("live_poll", state="targets", site=site, targets=[{"username": "alice", "accountId": 1}])
+        _from_thread("live_poll", state="ok", site=site, online=[])
+        assert _wait(qapp, lambda: rec.poll["state"] == "idle")
+        assert [(e.username, e.status) for e in rec.rows()] == [("alice", "offline")]
+    finally:
+        rec.stop()
+        _wait(qapp, lambda: not rec.running())
+
+
+def test_the_status_says_everyone_when_the_site_lists_nobody(qapp, restore_args, stored):
+    # Fansly lists only the creators who are live, unless its terminal screen is open
+    from ofscraper.gui.pages.live_page import LivePage
+
+    rec = lr.LiveRecorder(start_thread=FakeThread)
+    page = LivePage(recorder=rec)
+    try:
+        page.start_btn.click()
+        rec.poll.update(state="waiting", next_at=time.time() + 30)
+        assert page._status_line().startswith("Watching everyone you follow: 0 recording")
+    finally:
+        rec.stop()
+        _wait(qapp, lambda: not rec.running())
+        page.deleteLater()
