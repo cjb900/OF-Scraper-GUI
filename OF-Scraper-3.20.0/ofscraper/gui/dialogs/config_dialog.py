@@ -1061,10 +1061,12 @@ class ConfigPage(QWidget):
         self.full_scan_spin.setMaximumWidth(160)
         self.full_scan_spin.setToolTip(
             (
-                "How often a download run scans a creator's timeline and messages in full.\n"
-                "In between, a run stops each area where the last finished scan began, so a\n"
-                "post that appears later with an older date waits for the next full scan.\n"
-                "0 scans in full every time. (OFSC_FANSLY_FULL_SCAN_DAYS)"
+                "How often a command-line download run scans a creator's timeline and\n"
+                "messages in full. In between, such a run stops each area where the last\n"
+                "finished scan began, so a post that appears later with an older date\n"
+                "waits for the next full scan. 0 scans in full every time.\n"
+                "The GUI's own Fansly scrapes scan everything on every run, so this\n"
+                "doesn't change them. (OFSC_FANSLY_FULL_SCAN_DAYS)"
             )
             if fansly
             else (
@@ -1077,6 +1079,13 @@ class ConfigPage(QWidget):
             )
         )
         box.addRow("Scan in full every:", self.full_scan_spin)
+        if fansly:
+            gui_note = QLabel(
+                "Command-line runs only: the GUI's Fansly scrapes scan everything on every run."
+            )
+            gui_note.setWordWrap(True)
+            gui_note.setProperty("hint", True)
+            box.addRow("", gui_note)
         form.addRow(group)
         self._load_scan_options()
 
