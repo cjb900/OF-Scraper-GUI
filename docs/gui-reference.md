@@ -739,7 +739,7 @@ Controls where downloaded content is saved and how folders/files are named.
   - Example: `{filename}.{ext}`
   - Must include a **uniqueness token**: `{filename}`, `{media_id}`, or `{original_filename}` (avoids collisions when a post has multiple media).
 - **Text Length (`file_options.textlength`)**: How much “Text” to keep in filenames / caption-based `.txt` names. Keep under ~250 when naming text files from post text (OS filename limit is typically 255). `0` means no limit: the whole post text is kept.
-- **Filename collision (`file_options.filename_collision`, config.json only)**: What happens when a download's final path already holds a *different* file. `overwrite` (default) keeps the old behaviour: the larger file wins and the other is replaced. `media_id` keeps both: the new file is saved as `name_<media_id>.ext`. With `media_id`, re-downloading the *same* media with different bytes (e.g. `--force-all` after an FFmpeg change) also gets a `_<media_id>` copy. Templates with a unique token (`{filename}`, `{media_id}`, `{original_filename}`) rarely collide either way.
+- **Same File Name (`file_options.filename_collision`)**: what happens when a download's file name already holds a *different* file. `media_id` (the default) saves the new one as `name_<media_id>`, then `_2`, `_3`…; a file with the same content is kept. `overwrite` keeps the old behaviour: the larger file wins. Text files use the post ID instead, unless the name already has `{post_id}`. With **Allow duplicates**, an identical file counts as this download only when the database records it for the same media and post.
 - **Space Replacer (`file_options.space_replacer`)**: Replace spaces in filenames.
 - **Date Format (`file_options.date`)**: Date formatting string used in some templates.
   - This uses the **Arrow** date formatting syntax (`arrow.get(...).format(...)`), which is Moment-style tokens (case-sensitive).
@@ -862,6 +862,7 @@ Optional external scripts under `script_options` in `config.json`. Leave paths e
 
 - **After Action Script (`script_options.after_action_script`)**: Runs after an action for each model has completed.
 - **Post Script (`script_options.post_script`)**: Runs after all actions for all models have completed.
+- **Alert Script (`script_options.alert_script`, 3.20.0)**: runs when something needs you: the login is rejected (at the start or partway through a run), the free-space limit is reached, or a daemon pass fails. It gets JSON on stdin with `kind` (`login`, `disk_full` or `daemon_pass`), `message`, `site` and `profile`, once when the problem starts and once when it's over. The same alerts go to Discord at any Discord level but `OFF`. `--alert-script` overrides it.
 - **Naming Script (`script_options.naming_script`)**: Can rewrite the final filename/path before download. **Disabled by default** (empty path).
 - **Preferred file extensions** (stored under `file_options`, shown on this Scripts tab):
   - Each media type has its own checkbox (**Images** / **Videos** / **Audios**) — off by default. Enable only the types you want to remap.
@@ -883,6 +884,10 @@ Note: older GUI builds incorrectly wrote `scripts_options` (typo). Saving from t
 - **Thread Count (`performance_options.thread_count`)**: Download threads.
 - **Download Semaphores (`performance_options.download_sems`)**: Limits concurrency inside the downloader.
 - **Download Speed Limit (KB/s) (`performance_options.download_limit`)**: 0 = unlimited. 1 KB = 1000 bytes. `config.json` stores the limit in bytes per second, so 500 here is saved as `500000`. The limit is shared by all downloads, not set per thread.
+
+- **Careful mode and full scans** (3.20.0; environment settings, not `config.json`): kept in `gui_options.env` in the OnlyFans config folder, which the GUI lists under **Env Files** (`advanced_options.env_files`) in both sites' `config.json`, so the command line and upstream's tools use them too. The file holds only values that differ from upstream's defaults (and a default when needed to outvote a variable you set yourself); with nothing left it's deleted and no longer listed. They apply when the GUI is started again.
+  - **Careful mode (both sites)** (`OFSC_CAREFUL`): fewer requests at once, a longer gap between them, one page at a time, and at most 2 downloads at once. It changes the defaults of `API_REQ_SEM_MAX` (2), `REASONABLE_MAX_PAGE` and `REASONABLE_MAX_PAGE_MESSAGES` (1), `SESSION_MIN_SLEEP` (3) and `RATE_LIMIT_NUM_TRIES` (3); a value you set yourself keeps your value. Scans take noticeably longer
+  - **Scan in full every** (`OFSC_FULL_SCAN_DAYS` on the OnlyFans tab, `OFSC_FANSLY_FULL_SCAN_DAYS` on the Fansly tab; default 7 days, 0 = every time): OnlyFans leaves out archived posts, streams, pinned posts, stories, labels and highlights whose counts haven't changed since the last scan; Fansly stops each area where the last finished scan began. A full scan catches what that misses
 
 <a id="config-content"></a>
 ### Content
@@ -1003,6 +1008,9 @@ Power-user settings. These options mostly affect **network/signing**, **cache be
 
 - **Infinite Loop (Action Mode) (`advanced_options.infinite_loop_action_mode`)**: When enabled, “action mode” runs can loop and prompt to continue.
   - Mostly affects CLI automation flows (running actions repeatedly without restarting the program).
+
+- **One Log File per Run (`advanced_options.rotate_logs`)**: on (the default), each run writes its own log file in a per-day folder; off, all runs of a day add to one file. Must be on for old logs to be deleted.
+- **Delete Logs After (hours) (`advanced_options.logs_expire_time`)**: log files older than this are deleted when OF-Scraper cleans up, with empty log folders. 0 (the default) keeps them all.
 
 - **Default User List / Black List (`advanced_options.default_user_list` / `default_black_list`)**: Default model lists to include/exclude when retrieving creators.
   - Format: comma-separated list names (case-insensitive)

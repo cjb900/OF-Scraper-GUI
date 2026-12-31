@@ -303,7 +303,7 @@ A saved change applies straight away, including to **Test Credentials** (for exa
 
 </details>
 
-- **File Options** — where files are saved, folder and filename format, date format, text length. *(On Windows, filesystem paths display and save with backslashes; `config.json` stores them as escaped `\\`. Directory/File Format templates still use `/`.)*
+- **File Options** — where files are saved, folder and filename format, date format, text length, and **Same File Name** (what happens when two media get the same name). *(On Windows, filesystem paths display and save with backslashes; `config.json` stores them as escaped `\\`. Directory/File Format templates still use `/`.)*
   - **Save Location** — root download directory
   - **Directory Format** — folder template under Save Location (must stay **relative**; no absolute paths or `..`). Invalid templates are blocked on Save / scrape start
   - **File Format** — must include a uniqueness token: `{filename}`, `{media_id}`, or `{original_filename}`
@@ -329,7 +329,7 @@ A saved change applies straight away, including to **Test Credentials** (for exa
 
 </details>
 
-- **Scripts** — optional external scripts under `script_options` in `config.json` (leave paths empty/`null` to disable):
+- **Scripts** — optional external scripts under `script_options` in `config.json` (leave paths empty/`null` to disable), including the **Alert Script** *(3.20.0)* that runs when the login is rejected, the disk is full or a daemon pass fails:
   - **After Action Script** — runs after an action (download, like or unlike) for each model has completed; GUI runs call it too since v528 (before that only command-line runs did)
   - **Post Script** — runs after all actions for all models have completed
   - **Naming Script** — can rewrite the final filename/path before download (disabled by default)
@@ -344,7 +344,7 @@ A saved change applies straight away, including to **Test Credentials** (for exa
 
 </details>
 
-- **Performance** — concurrent downloads, thread count, speed limit
+- **Performance** — concurrent downloads, thread count, speed limit; **Careful mode** and **Scan in full every** *(3.20.0)*, kept in `gui_options.env` for the command line too and applied when the GUI starts again
   - **Thread Count**, **Download Semaphores** (downloader concurrency), **Download Speed Limit** (KB/s, where 1 KB = 1000 bytes; `0` = unlimited). One limit is shared by all downloads. If you set a limit with a GUI older than v420, open this page and save it again: older versions saved the number in the wrong unit, so `500` became about 1 KB/s
 
 <details><summary>Screenshot</summary>
@@ -374,7 +374,7 @@ A saved change applies straight away, including to **Test Credentials** (for exa
 
 </details>
 
-- **Advanced** — dynamic mode, cache mode, download bars, logging options, and more. **OnlyFans API resilience** settings:
+- **Advanced** — dynamic mode, cache mode, download bars, logging options (**One Log File per Run**, **Delete Logs After**), and more. **OnlyFans API resilience** settings:
   - **Dynamic Mode** — signing-rules source (`datawhores`, `digital`, `xagler`, `rafa`, `generic`, `manual`). `digital` is the default; `digitalcriminals` and `dc` are other names for it. Try switching on 401/403 or signature failures
   - **SSL Verify** — `custom` (built-in CA bundle), `true` (system certs), or `false` (disable verification). If auth/model load fails with good credentials (proxies / TLS-inspecting AV / broken CA store), try **`false`**, Save, then Retry — less secure; use only when needed
   - **API Path** — change the `/api2/v2` prefix globally if OnlyFans renames the API path (`OFSC_API_PATH`)

@@ -46,6 +46,7 @@ _FS_PATH_WIDGET_KEYS = frozenset(
         "naming_script",
         "after_download_script",
         "skip_download_script",
+        "alert_script",
     }
 )
 
@@ -55,6 +56,7 @@ _SCRIPT_OPTION_KEYS = (
     "naming_script",
     "after_download_script",
     "skip_download_script",
+    "alert_script",
 )
 
 _IMAGE_EXT_CHOICES = ("jpg", "jpeg", "png", "webp", "gif")
@@ -675,6 +677,13 @@ class ConfigPage(QWidget):
                                 "- replace: use a look-alike instead (： ？ ⧸ ⧹ ＂ ｜ ＊ ＜ ＞)\n"
                                 "Applies to post text, label names and the date in names.\n"
                                 "Files already downloaded keep their names; they aren't downloaded again.")
+        self._add_combo(form, "filename_collision", "Same File Name",
+                        ["media_id", "overwrite"],
+                        tooltip="When a download's file name is already taken by a different file:\n"
+                                "- media_id: save the new one as name_<media_id> (then _2, _3...);\n"
+                                "  a file with the same content is kept as it is (the default)\n"
+                                "- overwrite: the old behaviour, the larger file wins\n"
+                                "Text files use the post ID instead, unless the name already has {post_id}.")
         self._add_check(form, "truncation_default", "Enable Truncation", True,
                         tooltip="Truncate long filenames to fit OS path/name limits.\n"
                                 "Windows/Linux filename components max ~255 characters/bytes.\n"
@@ -830,6 +839,20 @@ class ConfigPage(QWidget):
         )
         self._add_path(
             form,
+            "alert_script",
+            "Alert Script",
+            is_dir=False,
+            tooltip=(
+                "Runs when something needs you: the login is rejected, the free-space\n"
+                "limit is reached, or a daemon pass fails. It gets JSON on stdin with\n"
+                "kind (login, disk_full or daemon_pass), message, site and profile,\n"
+                "once when the problem starts and once when it's over.\n"
+                "The same alerts go to Discord at any level but OFF.\n"
+                "Leave empty to disable."
+            ),
+        )
+        self._add_path(
+            form,
             "naming_script",
             "Naming Script",
             is_dir=False,
@@ -917,7 +940,97 @@ class ConfigPage(QWidget):
         self._add_spin(form, "download_limit", "Download Speed Limit (KB/s)", 0, _DOWNLOAD_LIMIT_MAX_KB, 0,
                        "0 = unlimited. 1 KB = 1000 bytes, as in --download-limit 500K.\n"
                        "One limit shared by all downloads, not set per thread.")
+        self._add_scan_options(form)
         return scroll
+
+    def _add_scan_options(self, form):
+        """GUI patch: Careful mode and the full scan interval. Upstream reads them
+        from the environment, so they're kept in the GUI's env file (scan_env)."""
+        from ofscraper.gui import site_context
+        from ofscraper.gui.utils import scan_env
+
+        group = QGroupBox("Careful mode and full scans")
+        box = QFormLayout(group)
+        box.setSpacing(10)
+        note = QLabel(
+            "Saved in gui_options.env, listed under Env Files for both sites, so the "
+            "command line uses them too. They apply when the GUI is started again."
+        )
+        note.setWordWrap(True)
+        note.setProperty("subheading", True)
+        box.addRow(note)
+        self.careful_check = QCheckBox("Careful mode (both sites)")
+        self.careful_check.setToolTip(
+            "Slows the scraper's traffic down: fewer requests at once, a longer gap\n"
+            "between them, one page at a time, and at most 2 downloads at once.\n"
+            "Scans take noticeably longer. Whether it makes an account check less\n"
+            "likely isn't known. Values you set yourself (OFSC_API_REQ_SEM_MAX and\n"
+            "the others) keep your value. (OFSC_CAREFUL)"
+        )
+        box.addRow(self.careful_check)
+        fansly = site_context.is_fansly()
+        self._full_scan_key = scan_env.FANSLY_FULL_SCAN_DAYS if fansly else scan_env.FULL_SCAN_DAYS
+        self.full_scan_spin = QSpinBox()
+        self.full_scan_spin.setRange(*scan_env.DAYS_RANGE)
+        self.full_scan_spin.setSuffix(" days")
+        self.full_scan_spin.setMaximumWidth(160)
+        self.full_scan_spin.setToolTip(
+            (
+                "How often a download run scans a creator's timeline and messages in full.\n"
+                "In between, a run stops each area where the last finished scan began, so a\n"
+                "post that appears later with an older date waits for the next full scan.\n"
+                "0 scans in full every time. (OFSC_FANSLY_FULL_SCAN_DAYS)"
+            )
+            if fansly
+            else (
+                "How often a download run scans a creator's archived posts, streams, pinned\n"
+                "posts, stories, labels and highlights in full. In between, a run leaves out\n"
+                "the ones whose counts on OnlyFans haven't changed since the last scan (the\n"
+                "log says so). The counts miss some changes, such as one post swapped for\n"
+                "another, so this is the longest such a change can go unnoticed.\n"
+                "0 scans in full every time. (OFSC_FULL_SCAN_DAYS)"
+            )
+        )
+        box.addRow("Scan in full every:", self.full_scan_spin)
+        form.addRow(group)
+        self._load_scan_options()
+
+    def _load_scan_options(self):
+        from ofscraper.gui.utils import scan_env
+
+        values = scan_env.current()
+        self.careful_check.setChecked(bool(values[scan_env.CAREFUL]))
+        self.full_scan_spin.setValue(int(values[self._full_scan_key]))
+        self._scan_loaded = {
+            scan_env.CAREFUL: self.careful_check.isChecked(),
+            self._full_scan_key: self.full_scan_spin.value(),
+        }
+
+    def _save_scan_options(self) -> list[str]:
+        """Write Careful mode and the full scan interval; [] when unchanged."""
+        from ofscraper.gui.utils import scan_env
+
+        wanted = {
+            scan_env.CAREFUL: self.careful_check.isChecked(),
+            self._full_scan_key: self.full_scan_spin.value(),
+        }
+        if wanted == getattr(self, "_scan_loaded", None):
+            return []
+        done = scan_env.save(wanted)
+        self._scan_loaded = wanted
+        log.info("[GUI options] " + " ".join(done or ["Careful mode and full scans saved."]))
+        # the page's Env Files box shows what config.json lists now
+        w = self._widgets.get("env_files")
+        if isinstance(w, QLineEdit):
+            try:
+                import ofscraper.utils.config.file as config_file
+
+                config_file._cached_config = None
+                listed = (config_file.open_config().get("advanced_options") or {}).get("env_files") or []
+                w.setText(", ".join(listed) if isinstance(listed, list) else str(listed))
+            except Exception as e:
+                log.debug(f"[GUI options] Env Files not refreshed: {e}")
+        return done or ["Careful mode and full scans saved."]
 
     def _create_content_tab(self):
         scroll, form = self._create_scrollable_form()
@@ -1245,6 +1358,30 @@ class ConfigPage(QWidget):
                 "- false: disable SSL verification (not recommended)"
             ),
         )
+        self._add_check(
+            form,
+            "rotate_logs",
+            "One Log File per Run",
+            True,
+            tooltip=(
+                "On: each run writes its own log file in a per-day folder.\n"
+                "Off: all runs of a day add to one file.\n"
+                "Must be on for Delete Logs After to delete old logs."
+            ),
+        )
+        self._add_spin(
+            form,
+            "logs_expire_time",
+            "Delete Logs After (hours)",
+            0,
+            87600,
+            0,
+            tooltip=(
+                "Log files older than this many hours are deleted when OF-Scraper cleans up,\n"
+                "with empty log folders. 0 keeps them all.\n"
+                "Needs One Log File per Run."
+            ),
+        )
         self._add_line(
             form,
             "env_files",
@@ -1298,7 +1435,7 @@ class ConfigPage(QWidget):
                 ("file_options", ["save_location", "dir_format", "file_format",
                                   "textlength", "space_replacer", "date",
                                   "text_type_default", "truncation_default",
-                                  "forbidden_characters",
+                                  "forbidden_characters", "filename_collision",
                                   "override_image_extension",
                                   "override_video_extension",
                                   "override_audio_extension",
@@ -1321,6 +1458,7 @@ class ConfigPage(QWidget):
                     "incremental_downloads", "temp_dir", "infinite_loop_action_mode",
                     "default_user_list", "default_black_list",
                     "skip_unavailable_content", "ssl_verify", "env_files",
+                    "rotate_logs", "logs_expire_time",
                 ]),
             ]:
                 section = config.get(section_key, {})
@@ -1373,6 +1511,12 @@ class ConfigPage(QWidget):
                 for rt in resp:
                     flat[f"resp_{rt}"] = resp.get(rt, rt)
 
+            # Careful mode and full scans: the GUI's env file, not config.json
+            if hasattr(self, "careful_check"):
+                try:
+                    self._load_scan_options()
+                except Exception as e:
+                    log.debug(f"[GUI options] not loaded: {e}")
             # Apply to widgets
             for key, widget in self._widgets.items():
                 val = flat.get(key, "")
@@ -1622,6 +1766,9 @@ class ConfigPage(QWidget):
             w = self._widgets.get("forbidden_characters")
             if w:
                 set_nested(config, "file_options", "forbidden_characters", w.currentText())
+            w = self._widgets.get("filename_collision")
+            if w:
+                set_nested(config, "file_options", "filename_collision", w.currentText())
 
             for check_key in (
                 "override_image_extension",
@@ -1804,10 +1951,14 @@ class ConfigPage(QWidget):
                 "incremental_downloads",
                 "infinite_loop_action_mode",
                 "skip_unavailable_content",
+                "rotate_logs",
             ]:
                 w = self._widgets.get(k)
                 if w:
                     set_nested(config, "advanced_options", k, w.isChecked())
+            w = self._widgets.get("logs_expire_time")
+            if w:
+                set_nested(config, "advanced_options", "logs_expire_time", w.value())
             for k in [
                 "api_path",
                 "dynamic_rules_url",
@@ -1996,6 +2147,16 @@ class ConfigPage(QWidget):
             except Exception:
                 pass
 
+            scan_note = ""
+            try:
+                if self._save_scan_options():
+                    scan_note = (
+                        "\n\nCareful mode and the full scan interval apply when the GUI is "
+                        "started again."
+                    )
+            except Exception as e:
+                log.warning(f"[GUI options] Careful mode and full scans weren't saved: {e}")
+                scan_note = f"\n\nCareful mode and the full scan interval weren't saved: {e}"
             app_signals.status_message.emit("Configuration saved")
             try:
                 app_signals.config_updated.emit()
@@ -2013,10 +2174,10 @@ class ConfigPage(QWidget):
                 QMessageBox.warning(
                     self,
                     "Same temp folder as the other site",
-                    f"Configuration saved.\n\n{conflict}",
+                    f"Configuration saved.\n\n{conflict}{scan_note}",
                 )
             else:
-                QMessageBox.information(self, "Saved", "Configuration saved successfully.")
+                QMessageBox.information(self, "Saved", "Configuration saved successfully." + scan_note)
         except Exception as e:
             log.error(f"Failed to save config: {e}")
             QMessageBox.critical(self, "Error", f"Failed to save config:\n{e}")
