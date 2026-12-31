@@ -44,7 +44,13 @@ API = "Labels"
 @run
 @stop.fetching
 async def get_labels(model_id, c=None, username=None):
+    # GUI patch: a Fansly scan-first run the GUI watches may leave the walls
+    # out when the timeline has nothing new (sites/fansly/scrape.WallsWatch)
+    walls = fansly_scrape.watch_for(model_id, "Labels") if username else None
+    if walls is not None and await walls.left_out(c, username):
+        return []
     labels_ = only_asked_labels(await get_labels_data(model_id, c=c))
+    asked = [x["id"] for x in labels_]
     if username:
         unchanged.note(model_id, API, labels_, "postsCount")
         labels_ = [x for x in labels_ if unchanged.wanted(model_id, API, x["id"])]
@@ -54,6 +60,8 @@ async def get_labels(model_id, c=None, username=None):
         labels_, model_id, c=c, known=known, track=bool(username)
     )
     update_check(data, model_id, None, API)
+    if walls is not None:
+        walls.scanned = set(asked) <= finished_labels(model_id)
 
     return data
 

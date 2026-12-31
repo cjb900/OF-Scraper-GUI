@@ -77,6 +77,41 @@ class ScanWatch:
         self.finished = False  # the scan went to its end or stopped early
 
 
+class WallsWatch:
+    """Whether a scan-first run may leave the walls out, as the page-by-page
+    path decides it (incremental.walls_unchanged): every wall post is on the
+    timeline too, so with nothing newer on its first page than when all the
+    walls were last scanned they hold nothing new."""
+
+    def __init__(self, ele, timeline=None):
+        self.ele = ele
+        self.timeline = timeline  # the timeline's EarlyStop, or None: scan the walls
+        self.newest = None  # the newest timeline post when the walls' scan began
+        self.scanned = False  # every wall was scanned to its end
+
+    async def left_out(self, c, username):
+        import ofscraper.sites.fansly.incremental as incremental
+
+        try:
+            async with _session(c) as c:
+                async with contextlib.aclosing(api.timeline_pages(c, self.ele.id)) as pages:
+                    page = await anext(pages, [])
+        except Exception as e:  # the walls' own scan goes ahead and reports it
+            log.debug(f"[{username}] the timeline can't say whether the walls changed: {e}")
+            return False
+        ids = [x.get("id") for x in page if isinstance(x, dict)]
+        self.newest = incremental.newest_id(ids)
+        if incremental.walls_unchanged(self.ele, self.timeline, ids):
+            log.info(
+                f"[{username}] Labels: nothing new on the timeline since every wall "
+                "was last scanned, leaving the walls out. They are scanned again on a "
+                f"full scan, at least every {incremental.full_scan_days()} days "
+                "(FANSLY_FULL_SCAN_DAYS)"
+            )
+            return True
+        return False
+
+
 def watch_for(model_id, area):
     return _watches.get((str(model_id), area))
 

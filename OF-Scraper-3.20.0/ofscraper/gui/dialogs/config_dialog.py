@@ -1062,7 +1062,8 @@ class ConfigPage(QWidget):
         self.full_scan_spin.setToolTip(
             (
                 "How often a download run scans a creator's timeline and messages in full.\n"
-                "In between, a run stops each area where the last finished scan began, so a\n"
+                "In between, a run stops each area where the last finished scan began, and\n"
+                "leaves the walls out when the timeline has nothing new, so a\n"
                 "post that appears later with an older date waits for the next full scan.\n"
                 "Runs with a post count limit or a media sort always scan in full.\n"
                 "0 scans in full every time. (OFSC_FANSLY_FULL_SCAN_DAYS)"

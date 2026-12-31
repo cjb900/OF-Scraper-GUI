@@ -16,6 +16,11 @@ This uses upstream's own rules (``sites/fansly/incremental``):
 - after the creator's downloads all ran in a run that wasn't stopped, the
   marks are written with ``record``, as the pipeline writes them.
 
+The walls (labels) are left out the same way when the timeline's first page
+has nothing newer than when every wall was last scanned (``walls_unchanged``,
+read by ``labels.get_labels`` through a ``WallsWatch``); after a run that
+scanned every wall to its end, ``record_walls`` notes that page's newest post.
+
 Runs that need the whole list (``needs_whole_list``: the post count limit and
 the media sorts), single posts, text-only, dry runs and runs without the
 download action scan fully and write nothing, as upstream's scan-first runs do.
@@ -28,6 +33,7 @@ import logging
 log = logging.getLogger("shared")
 
 AREAS = ("Timeline", "Messages")
+WALLS = "Labels"
 
 # model_id -> True once the creator's download action ended without an error
 _downloaded: dict[str, bool] = {}
@@ -67,6 +73,22 @@ async def begin(ele) -> None:
             log.debug(f"{area}: could not read what is recorded, scanning fully: {e}")
             early = None
         scrape._watches[(model_id, area)] = scrape.ScanWatch(early)
+    if _walls_apply():
+        timeline = scrape._watches[(model_id, "Timeline")].early_stop
+        scrape._watches[(model_id, WALLS)] = scrape.WallsWatch(ele, timeline)
+
+
+def _walls_apply() -> bool:
+    """As the page-by-page path: the walls are downloaded, the timeline is
+    scanned, and every wall is asked for with no date limit."""
+    import ofscraper.utils.settings as settings
+    from ofscraper.data.posts.post import site_post_areas
+    from ofscraper.utils.args.accessors.areas import get_download_area
+
+    s = settings.get_settings()
+    if getattr(s, "label", None) or getattr(s, "after", None) is not None or getattr(s, "text", False):
+        return False
+    return "Timeline" in site_post_areas() and WALLS in get_download_area()
 
 
 def downloaded(model_id) -> None:
@@ -83,9 +105,15 @@ def finish(ele) -> None:
 
     model_id = str(ele.id)
     watches = {area: scrape._watches.pop((model_id, area), None) for area in AREAS}
+    walls = scrape._watches.pop((model_id, WALLS), None)
     done = _downloaded.pop(model_id, False)
     if not done or stop.requested.is_set():
         return
+    if walls is not None and walls.scanned and walls.newest is not None:
+        try:
+            incremental.record_walls(ele, walls.newest)
+        except Exception as e:
+            log.debug(f"Labels: the walls mark wasn't written: {e}")
     for area, watch in watches.items():
         if watch is None or not watch.finished or watch.newest is None:
             continue
@@ -99,6 +127,6 @@ def discard(ele) -> None:
     import ofscraper.sites.fansly.scrape as scrape
 
     model_id = str(ele.id)
-    for area in AREAS:
+    for area in (*AREAS, WALLS):
         scrape._watches.pop((model_id, area), None)
     _downloaded.pop(model_id, None)
