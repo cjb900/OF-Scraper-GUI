@@ -103,6 +103,7 @@ Each patch script works with exactly one OF-Scraper version. To see which patch 
 | Tools: Scan downloads for ads (`scan_ads`) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ |
 | Tools: Import OF-DL history (`import_ofdl`, OnlyFans) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ |
 | Select Models: Restricted filter (`--restricted`) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ |
+| Live page: record livestreams without a browser (`--live-watch`, OnlyFans and Fansly; chat, VLC, Discord, download new / mark read) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ |
 
 ¹ From 3.18.0 the GUI uses OF-Scraper's own **Allow duplicates**: media in several posts downloads once for each post. The separate *Also keep Messages + Purchased copies* box is gone.
 

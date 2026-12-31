@@ -566,6 +566,7 @@ class MainWindow(QMainWindow):
             ("profiles", "👥 Profiles"),
             ("merge", "🗄️ Manage DBs"),
             ("tools", "🧰 Tools"),
+            ("live", "🔴 Live"),
             ("plugins", "🧩 Plugins"),
             ("help", "📖 Help / README"),
         ]
@@ -1235,6 +1236,11 @@ class MainWindow(QMainWindow):
         from ofscraper.gui.pages.tools_page import ToolsPage
 
         self._add_page("tools", ToolsPage(manager=self.manager))
+        from ofscraper.gui.pages.live_page import LivePage
+
+        # livestream recording without a browser (ofscraper's --live-watch)
+        self.live_page = LivePage(manager=self.manager)
+        self._add_page("live", self.live_page)
         self.plugins_page = PluginsPage(manager=self.manager)
         self._add_page("plugins", self.plugins_page)
         self._add_page("help", HelpPage(manager=self.manager))

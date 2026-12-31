@@ -596,6 +596,21 @@ The **🧰 Tools** page (3.18.2 and later) runs OF-Scraper's tools for the tab's
 - **Sync to Stash** keeps its settings for the tab. The API key is shown as dots and given to the tool in its environment (`STASH_API_KEY`), never in the command or the log. **Check my setup** with **Also test the login with the site** also checks the saved Stash address. Before the first sync, add the download folder to Stash's library (**Settings → Library**) and scan it. In Docker, `localhost` is the GUI's container: use the Stash container's name or the host's address
 - Every option of each tool: OF-Scraper's `reference/cli.md`
 
+## Live
+
+The **🔴 Live** page (3.20.0) records livestreams while the tab is open, **without a browser**: it is OF-Scraper's own recorder (the command line's `--live-watch`). On the OnlyFans tab streams are joined through Agora, on the Fansly tab read from their playlist. Recordings are saved as MP4 (with FFmpeg) under your save location, in `<site>/<creator>/Livestreams`, unless **Configuration** sets the livestream folders (`live_options`).
+
+- **Start watching** checks who is live every **Check every** seconds (plus up to 10 random seconds) and records them, at most **At most at a time** together; the others wait for a free slot. On OnlyFans a creator is also checked as soon as OnlyFans says their stream started. **Check now** checks at once
+- **Creators to watch**: **Everyone you follow**, or **Only these** (usernames separated by commas or spaces), and **Except** for creators never to record. These and the interval apply when watching starts again; **At most at a time** and **Also save the chat** apply at once
+- **Also save the chat**: OnlyFans comments and the tips' total as subtitles beside the recording (kept 7 days); a `.jsonl` file on Fansly. **Open each recording in VLC** plays each one as it records (VLC has to be installed)
+- **Discord**: a message when a recording starts (optionally with **@here**) and when it ends, through the webhook in **Configuration → Advanced**
+- **Start watching when the GUI opens** starts watching again at the next start, if it was watching when the GUI closed
+- **While watching (OnlyFans)**: **Download new posts and messages of** these creators as they arrive (with your usual options and filters, each as a short scan of its own), and **Mark these chats as read**. **Save lists** writes them to `config.json` (`live_options.download_new` and `live_options.mark_read`); a running watch takes a change within a few seconds
+- The table shows the creators being watched, recordings first. **Stop recording** ends one creator's recording (the file is finished first), **Record again** records their stream again, **Watch in VLC** shows a recording from about now on, and **Open folder** (or a double-click) opens the creator's recordings
+- Scrapes and daemon mode go on beside it. Closing the GUI finishes the recordings first (up to 30 seconds)
+- The **Live Stream Monitor** plugin records with a browser; the page warns when its auto-capture is on too, so a stream isn't recorded twice
+- The page's settings are kept for the tab in `gui_settings.json` (`live_recording`). Every option: OF-Scraper's `reference/cli.md` (`--live-watch`)
+
 ## Running a scrape
 
 The usual flow is **Select Action → Select Content Areas & Filters → Select Models → Scraping page → Start Scraping >>** (with an optional **Confirm scrape** review).

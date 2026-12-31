@@ -95,6 +95,7 @@ Every page, option and setting of the GUI, one by one. The [GUI guide](gui-guide
 - [Manage DBs](#manage-dbs)
   - [PostgreSQL (optional)](#postgresql)
 - [Tools](#tools-page)
+- [Live](#live-page)
 - [Troubleshooting notes](#troubleshooting)
   - [GUI crash / hang diagnostics](#troubleshooting-crash)
   - [Docker notes](#troubleshooting-docker)
@@ -1529,6 +1530,18 @@ Tools that change something only report at first. Their second button (**Mark mi
 - **Sync to Stash** (`stash_sync`, 3.19.0): fills Stash with the creators, studio, dates, captions, links and tags of the downloads, for one creator or **All creators** (the tab's `.data` folder, or `--postgres --site` with PostgreSQL). **Write to Stash** applies it after a preview; nothing already set in Stash is changed. Settings, kept per tab in `gui_settings.json` (`tool_fields.stash_sync`): **Stash address** (`STASH_URL`, default `http://localhost:9999/graphql`; the address the browser shows works too: `/graphql` is added when missing, and `http://` when there's no scheme), **API key** (`STASH_API_KEY`, passed in the environment only), **Path maps** (`--path-map LOCAL=STASH`, one a line). Options: `--scan` (with Write to Stash), `--organized`, `--no-tags`. **Sync after each scrape** (`stash_sync_after_scrape` in `gui_settings.json`: `enabled` and the saved `--organized`/`--no-tags` choices) runs it with `--scan --apply` after each scrape and daemon pass that downloaded or updated metadata (not a dry run), for the creators that finished: their `user_data.db` files, or `--creator` names with PostgreSQL. A failure is a warning in the log. **Check my setup** gets the saved address and key, so **Also test the login** checks Stash too. OF-Scraper's own guide: `STASH.md` in the 3.19.0 source.
 
 The creator list comes from the profile's `user_data.db` files, or from PostgreSQL when the tab uses it (**Refresh list** reads it again). Each tool's full options are in OF-Scraper's `reference/cli.md`.
+
+<a id="live-page"></a>
+## Live
+
+Livestream recording without a browser (3.20.0): OF-Scraper's `--live-watch` recorder, run in the tab's process on a thread of its own (`ofscraper.sites.fansly.live.start_watch_thread`, which hands the OnlyFans tab to `ofscraper.sites.onlyfans.live`). The page follows its events (`live_watcher`, `live_poll`, `live_stream`) into the same row state as the command line's live screen (`live_tui/state.py`), and its buttons call the watcher on the watcher's own loop.
+
+- **Start watching** sets the run's options as `-u` (or `-u ALL` for **Everyone you follow**), `-eu`, `--live-interval`, `--live-max`, `--live-chat` and `--live-view`, then starts the thread. `--live`/`--live-watch` themselves stay off, so a scrape started meanwhile doesn't record; the watcher keeps the creators it started with.
+- **At most at a time** and **Also save the chat** change a running watch (`set_max_concurrent`, `set_chat_enabled`); **Stop recording**/**Record again** are `stop_creator`/`resume_creator`, **Check now** `request_poll`, **Watch in VLC** `ofscraper.utils.live.view.watch`.
+- **Download new posts and messages of** / **Mark these chats as read** (OnlyFans) are `live_options.download_new` and `live_options.mark_read` in `config.json`, which a running watch reads every few seconds; `--download-new`/`--mark-read` stay empty. Each download runs as `python -m ofscraper -u NAME --action download ...` with the GUI's other options, without `--gui`.
+- Discord messages are sent with the webhook's sender whatever the Discord level (`🔴 NAME (Site) is live, recording: TITLE`; `⏹ NAME (Site): the livestream recording ended, saved as FILE`).
+- Closing the GUI stops the watch and waits up to 30 seconds for the recordings to be finished. With **Start watching when the GUI opens**, watching starts again 3 seconds after the next start when it was on at closing.
+- Settings: `gui_settings.json` → `live_recording` (`all_creators`, `usernames`, `excluded`, `interval` 30–3600, `max_concurrent` 1–10, `chat`, `view`, `discord_start`, `discord_here`, `discord_end`, `start_with_gui`, `watching`).
 
 ---
 
