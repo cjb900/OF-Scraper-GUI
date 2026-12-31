@@ -1910,8 +1910,14 @@ def _make_gui_scraper_manager():
             link is still fetched again before it downloads.
             """
             from ofscraper.commands.utils.command import CommandManager
+            from ofscraper.gui.utils import fansly_incremental
 
-            await CommandManager._process_user(self, ele, c, action_func)
+            # Fansly repeat runs stop where the last finished scan began
+            await fansly_incremental.begin(ele)
+            try:
+                await CommandManager._process_user(self, ele, c, action_func)
+            finally:
+                fansly_incremental.finish(ele)
 
         @property
         def run_action(self):
@@ -2154,6 +2160,11 @@ def _make_gui_scraper_manager():
                     )
                 except Exception as _mark_err:
                     log.debug(f"[GUI] {username} not marked processed: {_mark_err}")
+                if action == "download":
+                    # every download ran: a Fansly scan may record where it began
+                    from ofscraper.gui.utils import fansly_incremental
+
+                    fansly_incremental.downloaded(model_id)
                 try:
                     from ofscraper.commands.scraper.scraper import ACTION_SCRIPTS
 

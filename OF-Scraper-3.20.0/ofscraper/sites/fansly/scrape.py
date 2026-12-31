@@ -59,9 +59,59 @@ def _only(items, post_id):
     return [item for item in items if str(item["id"]) in wanted]
 
 
-async def _collect(pages):
+# GUI patch: scan-first runs that stop where an earlier run's scan began.
+# The GUI (gui/utils/fansly_incremental.py) puts a ScanWatch here for a
+# creator's timeline and messages before it scans them, as the page-by-page
+# path (pipeline) uses incremental's marks; nothing else sets one.
+_watches = {}
+
+
+class ScanWatch:
+    """What a scan-first scan of one area saw, and where it may stop."""
+
+    def __init__(self, early_stop=None):
+        self.early_stop = early_stop  # incremental.EarlyStop, or None: scan fully
+        self.newest = None
+        self.oldest = None
+        self.full = True
+        self.finished = False  # the scan went to its end or stopped early
+
+
+def watch_for(model_id, area):
+    return _watches.get((str(model_id), area))
+
+
+async def _collect(pages, model_id=None, area=None, username=None):
+    watch = watch_for(model_id, area) if model_id is not None else None
+    found = []
+    number = 0
     async with contextlib.aclosing(pages) as pages:
-        return [item async for page in pages for item in page]
+        async for page in pages:
+            number += 1
+            found.extend(page)
+            if watch is None:
+                continue
+            ids = [x.get("id") for x in page if isinstance(x, dict)]
+            import ofscraper.sites.fansly.incremental as incremental
+
+            newest, oldest = incremental.newest_id(ids), incremental.oldest_id(ids)
+            if newest is not None:
+                watch.newest = newest if watch.newest is None else max(watch.newest, newest)
+            if oldest is not None:
+                watch.oldest = oldest if watch.oldest is None else min(watch.oldest, oldest)
+            if watch.early_stop is not None and watch.early_stop.after_page(ids):
+                watch.full = False
+                log.info(
+                    f"[{username}] {area}: page {number} and older were scanned "
+                    "by an earlier run, stopping the scan. A post that appears "
+                    "later with an older date is found by the next full scan, at "
+                    f"least every {incremental.full_scan_days()} days "
+                    "(FANSLY_FULL_SCAN_DAYS)"
+                )
+                break
+    if watch is not None:
+        watch.finished = True
+    return found
 
 
 async def timeline_pages(model_id, username, c=None, post_id=None):
@@ -98,7 +148,10 @@ async def _log_report(c, report, model_id, username):
 
 
 async def get_timeline_posts(model_id, username, c=None, post_id=None):
-    posts = await _collect(timeline_pages(model_id, username, c=c, post_id=post_id))
+    posts = await _collect(
+        timeline_pages(model_id, username, c=c, post_id=post_id),
+        model_id=None if post_id else model_id, area="Timeline", username=username,
+    )
     if not post_id:
         log.debug(f"Fansly timeline: {len(posts)} posts for {username}")
     return posts
@@ -129,7 +182,10 @@ async def last_message(model_id, c=None):
 
 
 async def get_messages(model_id, username, c=None, post_id=None):
-    found = await _collect(message_pages(model_id, username, c=c, post_id=post_id))
+    found = await _collect(
+        message_pages(model_id, username, c=c, post_id=post_id),
+        model_id=None if post_id else model_id, area="Messages", username=username,
+    )
     log.debug(f"Fansly messages: {len(found)} for {username}")
     return found
 

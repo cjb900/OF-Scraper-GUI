@@ -108,6 +108,7 @@ Each patch script works with exactly one OF-Scraper version. To see which patch 
 | Configuration: Careful mode, Scan in full every, Same File Name, Alert Script, One Log File per Run, Delete Logs After | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ |
 | Configuration: Creator Folders (`creator_options`: save location, folder and file format per creator) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ |
 | Configuration: Type Folders (`type_options`: save location, folder and file format per post area, media type or livestreams) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ |
+| Fansly: GUI repeat runs stop the timeline and messages where the last finished scan began (`FANSLY_FULL_SCAN_DAYS` applies) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ |
 
 ¹ From 3.18.0 the GUI uses OF-Scraper's own **Allow duplicates**: media in several posts downloads once for each post. The separate *Also keep Messages + Purchased copies* box is gone.
 
