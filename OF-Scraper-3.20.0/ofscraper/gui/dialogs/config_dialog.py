@@ -150,6 +150,29 @@ def _sticker_ads_tooltip() -> str:
     return text + f"\n\nTesseract OCR: not found, so only stickers and screenshots are\nlooked for. Install it from {url}"
 
 
+def _env_file_paths(value) -> list[str]:
+    """advanced_options.env_files as a list of paths. It may be a list or one
+    comma-separated string. v563 and v564 wrote a list back as its text
+    (["['/x/a.env']"], nesting on each Save), which is unwrapped here."""
+    import ast
+
+    items = value if isinstance(value, (list, tuple)) else [value]
+    out = []
+    for item in items:
+        if item is None:
+            continue
+        text = str(item).strip()
+        if text[:1] in "[(" and text[-1:] in "])":
+            try:
+                inner = ast.literal_eval(text)
+            except (ValueError, SyntaxError):
+                inner = None
+            if isinstance(inner, (list, tuple)):
+                out.extend(_env_file_paths(list(inner)))
+                continue
+        out.extend(part.strip() for part in text.split(",") if part.strip())
+    return out
+
 class ConfigPage(QWidget):
     """Configuration editor page — replaces the InquirerPy config prompt.
     Uses a QTabWidget to organize settings by category."""
@@ -1053,8 +1076,8 @@ class ConfigPage(QWidget):
                 import ofscraper.utils.config.file as config_file
 
                 config_file._cached_config = None
-                listed = (config_file.open_config().get("advanced_options") or {}).get("env_files") or []
-                w.setText(", ".join(listed) if isinstance(listed, list) else str(listed))
+                listed = (config_file.open_config().get("advanced_options") or {}).get("env_files")
+                w.setText(", ".join(_env_file_paths(listed)))
             except Exception as e:
                 log.debug(f"[GUI options] Env Files not refreshed: {e}")
         return done or ["Careful mode and full scans saved."]
@@ -1567,6 +1590,8 @@ class ConfigPage(QWidget):
                         # wrote "" over them
                         if val is None or val == [] or val == {}:
                             text = ""
+                        elif key == "env_files":
+                            text = ", ".join(_env_file_paths(val))
                         elif key == "space_replacer":
                             text = str(val)
                         else:
@@ -2122,10 +2147,9 @@ class ConfigPage(QWidget):
             # env_files: comma-separated string → list
             w = self._widgets.get("env_files")
             if w:
-                raw = w.text().strip()
                 env_list = [
-                    _display_fs_path(s.strip()) for s in raw.split(",") if s.strip()
-                ] if raw else []
+                    _display_fs_path(s.strip()) for s in _env_file_paths(w.text()) if s.strip()
+                ]
                 set_nested(config, "advanced_options", "env_files", env_list)
 
             # Response type

@@ -177,3 +177,22 @@ def test_unchanged_careful_settings_write_nothing(page):
     page._save_config()
     assert not page.env_file.exists()
     assert "started again" not in page.messages[-1][2]
+
+
+def test_listed_env_files_save_back_as_they_were(page, tmp_path):
+    files = [str(tmp_path / "a.env"), str(tmp_path / "b.env")]
+    page.load({"advanced_options": {"env_files": files}})
+    page._save_config()
+    assert page.saved, page.messages
+    assert page.saved[-1]["advanced_options"]["env_files"] == files
+    page.load(page.saved[-1])
+    page._save_config()
+    assert page.saved[-1]["advanced_options"]["env_files"] == files
+
+
+def test_an_env_file_list_saved_as_text_is_repaired(page, tmp_path):
+    # v563 and v564 wrote ["['/x/a.env']"] on Save
+    good = str(tmp_path / "a.env")
+    page.load({"advanced_options": {"env_files": [str([str([good])])]}})
+    page._save_config()
+    assert page.saved[-1]["advanced_options"]["env_files"] == [good]
