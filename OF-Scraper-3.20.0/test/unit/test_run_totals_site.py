@@ -36,13 +36,34 @@ def test_global_summary_uses_the_title(monkeypatch, caplog):
     assert "GLOBAL RUN TOTALS (ALL MODELS) · Fansly" in caplog.text
 
 
-def test_gui_summary_uses_the_shared_title():
-    import pathlib
+def test_gui_summary_uses_the_shared_title(monkeypatch):
+    pytest.importorskip("PyQt6.QtWidgets")
+    from ofscraper.gui.pages.table_page import global_totals_lines
 
-    source = pathlib.Path(__file__).parents[2] / "ofscraper/gui/pages/table_page.py"
-    text = source.read_text(encoding="utf-8")
-    assert "_totals_title()" in text
-    assert '"📊 GLOBAL RUN TOTALS (ALL MODELS)"' not in text
+    monkeypatch.setattr(sites, "current_site", lambda: "fansly")
+    lines = global_totals_lines(3, "1.2 MB", 1, 0, 2, 0, 0)
+    assert "📊 GLOBAL RUN TOTALS (ALL MODELS) · Fansly" in lines
+    assert " ➜ TOTAL ITEMS: 3" in lines and " ➜ TOTAL DATA:  1.2 MB" in lines
+
+
+@pytest.mark.parametrize("skipped, failed", [(1, 0), (0, 1)])
+def test_gui_summary_shows_totals_for_a_run_that_only_skipped_or_failed(skipped, failed):
+    pytest.importorskip("PyQt6.QtWidgets")
+    from ofscraper.gui.pages.table_page import global_totals_lines
+
+    lines = global_totals_lines(0, "0 bytes", 0, 0, 0, skipped, failed)
+    assert f" ➜ SKIPPED:     {skipped} overall" in lines
+    assert f" ➜ FAILED:      {failed} overall" in lines
+
+
+def test_gui_summary_of_a_run_with_nothing_new_has_no_empty_box():
+    # the repeat run of an up-to-date creator showed the title between its two
+    # rules and nothing under it; the command line says it in one line
+    pytest.importorskip("PyQt6.QtWidgets")
+    from ofscraper.gui.pages.table_page import global_totals_lines
+
+    lines = global_totals_lines(0, "0 bytes", 0, 0, 0, 0, 0)
+    assert lines == ["\nRun complete: no new items, updates, or failures."]
 
 
 def _one_download(name="photos"):

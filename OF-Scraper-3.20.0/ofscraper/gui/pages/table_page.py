@@ -92,6 +92,31 @@ def _shown_export_path(path) -> str:
     return str(path)
 
 
+def global_totals_lines(downloaded, data, videos, audios, photos, skipped, failed):
+    """The GUI summary's totals, as the command line's (managers/stats.py).
+
+    A run with nothing downloaded, skipped or failed gets one line, as the
+    command line's does: the box with only its title was shown instead."""
+    if not (downloaded or skipped or failed):
+        return ["\nRun complete: no new items, updates, or failures."]
+    from ofscraper.managers.stats import totals_title
+
+    return [
+        "\n" + "=" * 50,
+        totals_title(),
+        "=" * 50,
+        "\n--- MEDIA DOWNLOADS ---",
+        f" ➜ TOTAL ITEMS: {downloaded}",
+        f" ➜ TOTAL DATA:  {data}",
+        f" ➜ VIDEOS:      {videos} downloaded",
+        f" ➜ AUDIOS:      {audios} downloaded",
+        f" ➜ IMAGES:      {photos} downloaded",
+        f" ➜ SKIPPED:     {skipped} overall",
+        f" ➜ FAILED:      {failed} overall",
+        "\n" + "=" * 50,
+    ]
+
+
 def run_end_notice(actions, status, run_dl=0, failed=0):
     """(title, message) for the notification shown when a run ends."""
     actions = set(actions or ())
@@ -1539,21 +1564,12 @@ class TablePage(QWidget):
                         _summary_lines.append(_pfx)
 
                 # Global totals block (matches TUI output).
-                _summary_lines.append("\n" + "=" * 50)
-                from ofscraper.managers.stats import totals_title as _totals_title
-
-                _summary_lines.append(_totals_title())
-                _summary_lines.append("=" * 50)
-                if _run_dl > 0 or _sum_forced > 0 or _sum_failed > 0:
-                    _summary_lines.append("\n--- MEDIA DOWNLOADS ---")
-                    _summary_lines.append(f" ➜ TOTAL ITEMS: {_run_dl}")
-                    _summary_lines.append(f" ➜ TOTAL DATA:  {_size_str}")
-                    _summary_lines.append(f" ➜ VIDEOS:      {_run_videos} downloaded")
-                    _summary_lines.append(f" ➜ AUDIOS:      {_run_audios} downloaded")
-                    _summary_lines.append(f" ➜ IMAGES:      {_run_photos} downloaded")
-                    _summary_lines.append(f" ➜ SKIPPED:     {_sum_forced} overall")
-                    _summary_lines.append(f" ➜ FAILED:      {_sum_failed} overall")
-                _summary_lines.append("\n" + "=" * 50)
+                _summary_lines.extend(
+                    global_totals_lines(
+                        _run_dl, _size_str, _run_videos, _run_audios, _run_photos,
+                        _sum_forced, _sum_failed,
+                    )
+                )
 
                 _summary_text = "\n".join(_summary_lines)
 

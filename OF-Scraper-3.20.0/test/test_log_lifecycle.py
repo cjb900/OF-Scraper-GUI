@@ -423,6 +423,24 @@ def test_the_logger_takes_what_one_of_its_handlers_takes(
     assert not log.isEnabledFor(lowest - 1)
 
 
+def test_a_handler_without_a_level_doesnt_leave_the_file_at_warning(monkeypatch, queued):
+    # GUI patch: the GUI's console handler (no level of its own, NOTSET) stays
+    # on "shared" over a reset. 0 as the logger's level isn't "everything" but
+    # "the root logger's", WARNING: the log file had no INFO or DEBUG line of a
+    # scrape run with Verbose Log off.
+    kept = logging.NullHandler()
+    unseen = logging.getLogger(_UNSEEN_LOGGER_NAME)
+    unseen.addHandler(kept)
+    monkeypatch.setattr(logger, "clearHandlers", lambda name=None: None)
+    try:
+        log = _unseen_logger(monkeypatch, log_level="DEBUG", output_level="NORMAL")
+        log.debug("in the file")
+    finally:
+        unseen.removeHandler(kept)
+    assert log.isEnabledFor(logging.DEBUG)
+    assert [queued.get_nowait().message for _ in range(queued.qsize())] == ["in the file"]
+
+
 def test_the_queue_gets_only_what_the_file_takes(monkeypatch, queued):
     log = _unseen_logger(monkeypatch, log_level="LOW", output_level="DEBUG")
     log.debug("only on the screen")

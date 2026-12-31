@@ -195,6 +195,23 @@ def test_complete_scan_of_an_empty_label_does_not_warn(warnings_logged):
     assert warnings_logged == []
 
 
+def test_an_empty_label_in_the_results_does_not_warn(warnings_logged):
+    # GUI patch: the results step warned of "possible rate-limit failure" for
+    # every label without posts, also one whose scan finished with no error.
+    # A scan that lost a page says so itself (incomplete.mark_incomplete).
+    async def no_pages():
+        return
+        yield
+
+    found = asyncio.run(
+        labels.process_tasks_get_posts_for_labels(
+            [no_pages()], [{"id": 7, "name": "a label"}]
+        )
+    )
+    assert [label["posts"] for label in found] == [[]]
+    assert warnings_logged == []
+
+
 def test_complete_scan_does_not_warn(warnings_logged):
     collect(FakeClient(range(1, 21)))
     collect(FakeClient(range(1, 21)), known={str(i) for i in range(1, 21)})
