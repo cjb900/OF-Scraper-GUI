@@ -157,3 +157,20 @@ def test_cancel_confirmed_after_the_run_ended_does_nothing(monkeypatch):
 
     monkeypatch.setattr(tp.QMessageBox, "question", question)
     tp.TablePage._on_cancel_scrape_clicked(page)
+
+
+@pytest.mark.parametrize(("system", "library", "expected"), [
+    ("Linux", True, "GUI window: the new Rust window"),
+    ("Linux", False, "libwebkit2gtk-4.1-0"),
+    ("Windows", True, "GUI window: PyQt6"),
+])
+def test_the_patch_script_says_which_window_opens(monkeypatch, system, library, expected):
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("_patch", ROOT / "patch_ofscraper_3.20.3_gui.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    monkeypatch.setattr(mod.platform, "system", lambda: system)
+    monkeypatch.setattr(mod.platform, "machine", lambda: "x86_64")
+    monkeypatch.setattr(mod, "_library_loads", lambda name: library)
+    assert expected in mod._window_line()
