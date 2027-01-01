@@ -1060,9 +1060,13 @@ def install_child_channel(app, window) -> None:
 
     app_signals.scrape_started.connect(lambda: send("busy"))
     app_signals.scraping_finished.connect(lambda: send("idle"))
-    app_signals.show_notification.connect(
-        lambda title, message: send("notify", {"title": title, "message": message})
-    )
+
+    def _notify(title, message):
+        from ofscraper.gui.utils.privacy_mode import redact_log_message as private
+
+        send("notify", {"title": private(title), "message": private(message)})
+
+    app_signals.show_notification.connect(_notify)
 
     if is_embedded():
         if sys.platform == "win32":

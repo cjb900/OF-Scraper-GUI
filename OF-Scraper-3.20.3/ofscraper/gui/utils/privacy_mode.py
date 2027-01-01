@@ -337,10 +337,13 @@ def redact_log_message(message: str) -> str:
         from ofscraper.utils.logs.utils.sensitive import getSenstiveDict
 
         for pattern, replacement in getSenstiveDict().items():
+            if not callable(replacement):  # some rules decide per match
+                replacement = str(replacement)
             try:
-                out = re.sub(pattern, str(replacement), out)
+                out = re.sub(pattern, replacement, out)
             except re.error:
-                out = out.replace(str(pattern), str(replacement))
+                if isinstance(replacement, str):
+                    out = out.replace(str(pattern), replacement)
     except Exception:
         pass
     for regex, replacement in _EXTRA_REDACTIONS:

@@ -17,6 +17,7 @@ import logging
 import os
 import socket
 import threading
+from collections import deque
 
 from PyQt6 import sip
 from PyQt6.QtCore import QDate, QDateTime, QEventLoop, QObject, Qt, QTime, QTimer, pyqtSignal
@@ -59,11 +60,19 @@ ENV_RUST = "OFSC_GUI_RUST"
 TICK_MS = 120
 MAX_TABLE_ROWS = 500
 MAX_HTML = 400_000
-LOG_LINES = 1500
+LOG_LINES = 1500  # at most, at a time
+LOG_KEPT = 3000  # to send again when Privacy mode changes
 
 
 def active() -> bool:
     return bool(os.environ.get(ENV_RUST))
+
+
+def _private(text):
+    """Text for the Rust window, as Privacy mode shows it in the log."""
+    from ofscraper.gui.utils.privacy_mode import redact_log_message
+
+    return redact_log_message(text) if isinstance(text, str) else text
 
 
 # --- hiding the Qt windows -------------------------------------------------------------
@@ -489,9 +498,9 @@ class _Link(QObject):
 # the latest value is enough for these; the others are all passed on
 _LATEST = ("overall_progress_updated", "total_bytes_updated", "download_speed_updated",
            "status_message", "scrape_phase_changed", "daemon_next_run", "daemon_last_run")
-_ALL = ("progress_task_added", "progress_task_removed", "scrape_started", "scraping_finished",
-        "model_badges_reset", "model_item_started", "model_item_result", "daemon_run_starting",
-        "daemon_stopped", "show_notification")
+_ALL = ("scrape_started", "scraping_finished", "daemon_run_starting", "daemon_stopped")
+# text that can name a creator: sent again when Privacy mode changes
+_SAID = ("status_message", "scrape_phase_changed")
 
 
 class RustBridge(QObject):
@@ -511,7 +520,10 @@ class RustBridge(QObject):
         self._last: dict = {}
         self._events: list = []
         self._latest: dict = {}
-        self._tasks: dict = {}
+        self._said: dict = {}
+        self._log: deque = deque(maxlen=LOG_KEPT)  # (level, text) as logged
+        self._log_new = 0  # how many of them are still to be sent
+        self._log_all = False
         self._rows_sent = 0
         self._rows_reset = True
         self._cells: dict = {}
@@ -533,26 +545,46 @@ class RustBridge(QObject):
             getattr(app_signals, name).connect(lambda *a, _n=name: self._latest.__setitem__(_n, list(a)))
         for name in _ALL:
             getattr(app_signals, name).connect(lambda *a, _n=name: self._event(_n, a))
-        # per file: only the running total for each, once per tick
-        app_signals.progress_task_updated.connect(
-            lambda task, done: self._tasks.__setitem__(task, self._tasks.get(task, 0) + done)
-        )
+        app_signals.privacy_mode_changed.connect(self._on_privacy)
         app_signals.log_message.connect(self._on_log)
         app_signals.cell_update.connect(lambda key, col, _v: self._on_cells([(key, col, _v)]))
         app_signals.batch_cell_update.connect(self._on_cells)
 
     def _event(self, name, args):
-        self._events.append([name, [a if isinstance(a, (str, int, float, bool, list)) else str(a) for a in args]])
+        self._events.append([name, [a if isinstance(a, (int, float, bool)) else _private(str(a)) for a in args]])
 
     def _on_log(self, level, message):
         if "propagateSizeHints" in message:  # Qt, about its hidden windows
             return
-        logs = [e for e in self._events[-1:] if e[0] == "log"]
-        if logs:
-            logs[0][1].append([level, message])
-            del logs[0][1][:-LOG_LINES]
-        else:
-            self._events.append(["log", [[level, message]]])
+        from ofscraper.gui.widgets.console_log import _show_line, _strip_markup
+
+        if _show_line(level, message):
+            self._log.append((level, _strip_markup(message)))
+            self._log_new += 1
+
+    def _on_privacy(self, _on):
+        """What is already on screen follows the setting too."""
+        self._log_all = True
+        self._latest = {**self._said, **self._latest}
+
+    def _send_events(self):
+        events, self._events = self._events, []
+        new, self._log_new = self._log_new, 0
+        if self._log_all:
+            self._log_all = False
+            events.append(["log_clear", []])
+            new = len(self._log)
+        elif new > LOG_LINES:
+            new = LOG_LINES
+        if new:
+            lines = list(self._log)[-new:]
+            events.append(["log", [[level, _private(text)] for level, text in lines]])
+        latest, self._latest = self._latest, {}
+        self._said.update({k: v for k, v in latest.items() if k in _SAID})
+        if events or latest:
+            self.link.send({"e": "events", "list": events, "latest": {
+                name: [_private(a) for a in args] for name, args in latest.items()
+            }})
 
     # --- the results table
 
@@ -566,7 +598,8 @@ class RustBridge(QObject):
 
         def _clear(*a, **k):
             self._rows_reset = True
-            self._event("log_clear", ())
+            self._log.clear()
+            self._log_new, self._log_all = 0, True
             return clear(*a, **k)
 
         table._rebuild_table, table.clear_all = _rebuild, _clear
@@ -635,6 +668,15 @@ class RustBridge(QObject):
             ])
         return {"t": "creators", "id": self.describe.ident(page.model_list), "items": items}
 
+    def _badges(self):
+        """[name as shown, state, the error] of each creator in the run."""
+        from ofscraper.gui.widgets.model_badge_bar import ModelBadgeBar, _display_name
+
+        bar = self.window.table_page.findChild(ModelBadgeBar)
+        if bar is None:
+            return []
+        return [[_display_name(n), bar._status.get(n, ""), _private(bar._errors.get(n, ""))] for n in bar._order]
+
     def _page(self):
         w = self.window
         if w.stack.currentWidget() is not w.scraper_stack:
@@ -656,6 +698,7 @@ class RustBridge(QObject):
                 "media": self._media_node(page.data_table, d.ident(page.data_table)),
                 "daemon": page.daemon_status_label.text() if not page.daemon_status_label.isHidden() else "",
                 "count": page.row_count_label.text(),
+                "badges": self._badges(),
                 "active": bool(page._scrape_active),
                 "cancelling": bool(page._cancelling),
             }
@@ -723,7 +766,7 @@ class RustBridge(QObject):
             "page": page, "step": step, "dark": bool(w._is_dark),
             "nav": [[k, _plain(b.text())] for k, b in w._nav_buttons.items()],
             "tools": [n for n in map(d.widget, (w._theme_btn, w._verbose_btn, w._privacy_btn, w._ver_label)) if n],
-            "status": w.status_bar.currentMessage(),
+            "status": _private(w.status_bar.currentMessage()),
             # testing installs: the Test control button
             "developer": d.widget(w._ofs_devtools_button) if hasattr(w, "_ofs_devtools_button") else None,
         }
@@ -745,11 +788,7 @@ class RustBridge(QObject):
             self._last.update(changed)
             self.link.send({"e": "view", **changed})
         self._send_rows()
-        if self._events or self._latest or self._tasks:
-            events, self._events = self._events, []
-            latest, self._latest = self._latest, {}
-            tasks, self._tasks = self._tasks, {}
-            self.link.send({"e": "events", "list": events, "latest": latest, "tasks": tasks})
+        self._send_events()
 
     # --- input from the Rust window
 
@@ -757,7 +796,7 @@ class RustBridge(QObject):
         kind = message.get("c")
         if kind == "sync":  # the window (re)loaded: send everything again
             self._last = {}
-            self._rows_reset = True
+            self._rows_reset = self._log_all = True
             return
         if kind == "nav":
             self._later(lambda: self.window._navigate(str(message.get("page"))))

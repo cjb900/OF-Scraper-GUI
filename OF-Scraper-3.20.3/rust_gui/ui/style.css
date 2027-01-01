@@ -52,6 +52,12 @@ h1, h2, h3 { margin: 0; font-weight: 650; letter-spacing: -.01em; }
 .row, .flow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
 .row > .col, .row > .form, .row > .group { flex: 1 1 260px; align-self: stretch; }
 .space { flex: 1 1 auto; }
+/* a list beside a text (Help) or beside its buttons (Profiles) */
+.row:has(> .scroll > .list) { flex-wrap: nowrap; align-items: flex-start; }
+.row:has(> .html) > .scroll { flex: 0 0 190px; position: sticky; top: 0; max-height: calc(100vh - 170px); }
+.row > .html { flex: 1 1 0; min-width: 0; }
+.row > .col.buttons { flex: 0 0 200px; }
+.row:has(> .buttons) > .scroll { flex: 1 1 300px; }
 .grid { display: grid; gap: 10px 18px; align-items: center; }
 .form { display: grid; grid-template-columns: minmax(150px, 240px) minmax(0, 1fr); gap: 12px 20px; align-items: center; }
 .form > .lab { color: var(--soft); }

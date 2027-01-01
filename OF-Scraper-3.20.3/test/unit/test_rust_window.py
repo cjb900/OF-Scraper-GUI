@@ -256,3 +256,95 @@ print(sent)
                           env={**os.environ, "HOME": str(tmp_path), "PYTHONPATH": str(ROOT)}, cwd=tmp_path)
     assert done.returncode == 0, done.stderr[-800:]
     assert "{'e': 'copy', 'text': 'one'}, {'e': 'copy', 'text': 'two'}" in done.stdout
+
+
+@pytest.fixture
+def private_run(monkeypatch):
+    """A bridge's sending part, with one creator loaded."""
+    pytest.importorskip("PyQt6")
+    from collections import deque
+
+    from ofscraper.gui import rust_bridge
+    from ofscraper.gui.utils import privacy_mode
+    from ofscraper.gui.widgets import console_log
+
+    monkeypatch.setattr(privacy_mode, "_loaded_subs_dicts", lambda: [{"jane_doe": types.SimpleNamespace(id="")}])
+    monkeypatch.setattr(privacy_mode, "_KNOWN_CACHE", {"key": None, "names": None, "ids": None})
+    monkeypatch.setattr(privacy_mode, "_enabled", True)
+    monkeypatch.setattr(console_log, "_verbose", False)
+    sent = []
+    me = types.SimpleNamespace(
+        _events=[], _latest={}, _said={}, _log=deque(maxlen=100), _log_new=0, _log_all=False,
+        link=types.SimpleNamespace(send=sent.append),
+    )
+    bridge = rust_bridge.RustBridge
+    return types.SimpleNamespace(
+        me=me, sent=sent, privacy=privacy_mode,
+        log=lambda level, text: bridge._on_log(me, level, text),
+        send=lambda: bridge._send_events(me), switched=lambda on: bridge._on_privacy(me, on),
+    )
+
+
+def test_privacy_mode_hides_names_in_the_log_and_status(private_run):
+    run = private_run
+    run.log("INFO", "[bold]Fetching jane_doe[/bold] now")
+    run.me._latest["status_message"] = ["Downloading jane_doe"]
+    run.send()
+    assert "jane_doe" not in json.dumps(run.sent)
+    assert run.sent[0]["list"] == [["log", [["INFO", "Fetching [Hidden for Privacy] now"]]]]
+
+
+def test_switching_privacy_mode_changes_what_is_already_shown(private_run):
+    run = private_run
+    run.privacy._enabled = False
+    run.log("INFO", "Fetching jane_doe")
+    run.me._latest["status_message"] = ["Downloading jane_doe"]
+    run.send()
+    assert json.dumps(run.sent).count("jane_doe") == 2
+    run.sent.clear()
+    run.privacy._enabled = True
+    run.switched(True)
+    run.send()
+    assert [e[0] for e in run.sent[0]["list"]] == ["log_clear", "log"]
+    assert "status_message" in run.sent[0]["latest"]
+    assert "jane_doe" not in json.dumps(run.sent)
+
+
+def test_debug_lines_need_verbose_log(private_run):
+    private_run.log("DEBUG", "pacing")
+    private_run.send()
+    assert private_run.sent == []
+
+
+def test_badges_are_masked_and_keep_their_state(private_run, monkeypatch):
+    from PyQt6.QtWidgets import QApplication, QWidget
+
+    app = QApplication.instance() or QApplication(["x"])
+    from ofscraper.gui.signals import ensure_app_signals
+
+    ensure_app_signals()
+    from ofscraper.gui.rust_bridge import RustBridge
+    from ofscraper.gui.widgets.model_badge_bar import ModelBadgeBar
+
+    page = QWidget()
+    bar = ModelBadgeBar(page)
+    bar.reset_models(["jane_doe", "other"])
+    bar.set_running("jane_doe")
+    bar.set_result("jane_doe", False, "jane_doe: HTTP 500")
+    me = types.SimpleNamespace(window=types.SimpleNamespace(table_page=page))
+    shown = RustBridge._badges(me)
+    assert [b[:2] for b in shown] == [["[Hidden for Privacy]", "fail"], ["[Hidden for Privacy]", "pending"]]
+    assert "jane_doe" not in json.dumps(shown)
+    private_run.privacy._enabled = False
+    assert RustBridge._badges(me)[0][0] == "jane_doe"
+    page.deleteLater()
+    app.processEvents()
+
+
+def test_privacy_mode_keeps_the_time_of_a_log_line(private_run):
+    # ofscraper's IPv6 rule is a function; its text used to replace the time
+    private_run.log("INFO", "16:37:46 [INFO] Fetching jane_doe from fe80::1ff:fe23:4567:890a")
+    private_run.send()
+    line = private_run.sent[0]["list"][0][1][0][1]
+    assert line.startswith("16:37:46 [INFO] Fetching [Hidden for Privacy] from ")
+    assert "function" not in line and "4567" not in line

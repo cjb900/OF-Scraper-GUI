@@ -14,7 +14,7 @@ const LOG_LIMIT = 3000, ROW_HEIGHT = 31;
 
 function newSite(id, label) {
   return { id, label, state: "stopped", busy: false, view: {}, rows: [], log: [], progress: null,
-    bytes: 0, speed: 0, phase: "", badges: new Map(), tasks: new Map(), filters: false, code: null };
+    bytes: 0, speed: 0, phase: "", filters: false, code: null };
 }
 const send = (message, site = current) => invoke("send", { site, message }).catch(() => {});
 
@@ -103,7 +103,7 @@ function typed(node, input, done, enter) {
 }
 
 const DRAW = {
-  col: (n) => el("div", { class: "col" }, n.c.map(node)),
+  col: (n) => el("div", { class: n.c.every((c) => c.t === "button") ? "col buttons" : "col" }, n.c.map(node)),
   row: (n) => el("div", { class: "row" }, n.c.map(node)),
   flow: (n) => el("div", { class: "flow" }, n.c.map(node)),
   space: () => el("span", { class: "space" }),
@@ -178,7 +178,7 @@ const DRAW = {
   creators: (n) => n.items.length ? el("div", { class: "creators", "data-key": n.id }, n.items.map(([i, name, since, price, on]) =>
     el("label", { class: "creator", "data-key": `${n.id}:${i}` },
       el("input", { type: "checkbox", checked: on, onchange: (e) => set(n.id, e.target.checked, { rows: [i] }) }),
-      el("span", { class: "face" }, name.slice(0, 1)), el("span", { class: "who", title: name }, name),
+      el("span", { class: "face" }, name.startsWith("[") ? "•" : name.slice(0, 1)), el("span", { class: "who", title: name }, name),
       el("span", { class: "more" }, [since && since !== "N/A" ? `since ${since}` : "", Number(price) ? `$${price}` : "free"].filter(Boolean).join(" · ")))))
     : el("div", { class: "missing" }, "No creators to show."),
   missing: (n) => el("div", { class: "missing" }, n.what),
@@ -222,7 +222,10 @@ const WORDS = {
 };
 const WIDTHS = { number: 64, download_cart: 126, username: 150, downloaded: 104, duplicate: 96, unlocked: 92, length: 84, mediatype: 92, post_date: 150, responsetype: 124, price: 72, liked: 78, text: 380 };
 
+const BADGES = { running: "now", ok: "ok", fail: "bad" };
+
 function meter(s) {
+  const badges = s.view.body?.badges || [];
   const [done, total] = s.progress || [0, 0];
   const waiting = s.busy && !total;
   return el("div", { class: "meter" },
@@ -232,7 +235,8 @@ function meter(s) {
       s.busy && s.speed ? el("span", { class: "stat" }, `${size(s.speed)}/s`) : null,
       el("span", { class: "phase" }, s.view.body?.daemon || (s.busy ? s.phase : ""))),
     el("div", { class: `bar100 ${waiting ? "wait" : ""}` }, bar(waiting ? null : total ? done / total : 0)),
-    s.badges.size ? el("div", { class: "badges" }, [...s.badges].map(([name, state]) => el("span", { class: `badge ${state}` }, name))) : null);
+    badges.length ? el("div", { class: "badges" }, badges.map(([name, state, error]) =>
+      el("span", { class: `badge ${BADGES[state] || ""}`, title: error || null }, name))) : null);
 }
 
 function runPage(s, n) {
@@ -391,11 +395,8 @@ const EVENTS = {
     if (s.id === current) drawLog(s, lines);
   },
   log_clear(s) { s.log = []; if (s.id === current) drawLog(s); },
-  scrape_started(s) { s.busy = true; s.progress = null; s.bytes = s.speed = 0; s.tasks.clear(); },
-  scraping_finished(s) { s.busy = false; s.speed = 0; s.tasks.clear(); },
-  model_badges_reset(s, names) { s.badges = new Map((names || []).map((n) => [n, ""])); },
-  model_item_started(s, name) { s.badges.set(name, "now"); },
-  model_item_result(s, name, ok) { s.badges.set(name, ok ? "ok" : "bad"); },
+  scrape_started(s) { s.busy = true; s.progress = null; s.bytes = s.speed = 0; },
+  scraping_finished(s) { s.busy = false; s.speed = 0; },
 };
 const LATEST = {
   overall_progress_updated(s, done, total) { s.progress = [done, total]; },
