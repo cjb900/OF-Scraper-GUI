@@ -39,6 +39,13 @@ user_list_option = click.option(
     "--userlist",
     "--userlists",
     "--user-lists",
+    # Fansly calls these lists "My lists"
+    "-ml",
+    "--ml",
+    "--my-list",
+    "--my-lists",
+    "--mylist",
+    "--mylists",
     "userlist",
     help="Filter by userlist. Note: the lists 'ofscraper.main', 'ofscraper.expired', and 'ofscraper.active' are reserved and should not be the name of any list you have on OnlyFans or Fansly (on Fansly, a list is matched by its name, case ignored)",
     default=None,

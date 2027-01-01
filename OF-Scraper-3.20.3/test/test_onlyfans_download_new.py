@@ -237,6 +237,17 @@ def test_the_scan_keeps_the_users_options_but_not_those_of_the_watch(monkeypatch
     assert download_new.scan_command("wanted", ["timeline"], everything=True, raw_argv=[])[-2:] == ["--after", "2000"]
 
 
+def test_a_scan_started_from_the_gui_doesnt_open_another_gui(monkeypatch):
+    # GUI patch: the GUI's Live page watches in the GUI's own process, whose
+    # command line is "--gui --site onlyfans": each scan opened a second GUI
+    monkeypatch.undo()
+    command = download_new.scan_command(
+        "wanted", ["timeline"], raw_argv=["--gui", "--site", "onlyfans", "-p", "low"]
+    )
+    assert "--gui" not in command
+    assert command[-4:] == ["--site", "onlyfans", "-p", "low"]
+
+
 def test_the_scan_drops_a_date_range_as_it_drops_after_and_before(monkeypatch):
     monkeypatch.undo()
     raw = ["--date", "2026-01-01..", "-p", "low", "--date=2025-01-01..2025-02-01"]

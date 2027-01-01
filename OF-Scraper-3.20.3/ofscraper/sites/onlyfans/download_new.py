@@ -52,6 +52,9 @@ _OWN = {
     "live_chat", "live_view", "mark_read", "download_new", "refresh_users", "actions", "dry_run", "dry_run_json", "posts",
     "download_area", "like_area", "post_id", "media_id", "label", "scrape_paid", "list_paid_creators", "before",
     "after", "force_all", "redownload", "retry_permanent_skips", "migrate_sqlite_to_postgres",
+    # GUI patch: the GUI's Live page watches in the GUI's own process; a scan
+    # with its --gui opened another GUI instead of downloading
+    "gui",
 }
 # The creators are named by --download-new, so options that choose creators don't apply.
 _CREATOR_GROUPS = {

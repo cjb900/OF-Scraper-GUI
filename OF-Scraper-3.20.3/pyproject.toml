@@ -75,6 +75,11 @@ test = [
   # exact pin: a new pyright release can add errors to the same code
   "pyright==1.1.414",
 ]
+# the GUI patch (ofscraper --gui); its tests skip without PyQt6
+gui = [
+  "PyQt6>=6.5",
+  "PyQt6-WebEngine>=6.5",
+]
 docs = ["sphinx-argparse>=0.5.2,<0.7.0"]
 ffmpeg = ["pyffmpeg>=2.5.2.3.1"]
 # the optional PostgreSQL database (OFSC_DATABASE_URL)
@@ -119,11 +124,14 @@ minversion = "6.0"
 addopts = "-ra -q --dist=worksteal"
 # a warning is a bug to fix or a filter to justify here
 filterwarnings = ["error"]
+# a test stuck for 5 minutes prints every thread's stack (CI hangs)
+faulthandler_timeout = 300
 pythonpath = [".", "test"]
 testpaths = ["test"]
 # extend pytest's default ignores (notably '.*' for .venv/.git/.hypothesis)
 norecursedirs = [".*", "*.egg", "build", "dist", "node_modules", "venv", "legacy"]
 markers = [
+    "unit: GUI patch unit tests (test/unit)",
   "slow: subprocess, ffmpeg, real-timeout, or bulk-DB integration tests (skip locally with -m 'not slow')",
 ]
 

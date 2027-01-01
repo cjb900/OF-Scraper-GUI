@@ -44,7 +44,13 @@ API = "Labels"
 @run
 @stop.fetching
 async def get_labels(model_id, c=None, username=None):
+    # GUI patch: a Fansly scan-first run the GUI watches may leave the walls
+    # out when the timeline has nothing new (sites/fansly/scrape.WallsWatch)
+    walls = fansly_scrape.watch_for(model_id, "Labels") if username else None
+    if walls is not None and await walls.left_out(c, username):
+        return []
     labels_ = only_asked_labels(await get_labels_data(model_id, c=c))
+    asked = [x["id"] for x in labels_]
     if username:
         unchanged.note(model_id, API, labels_, "postsCount")
         labels_ = [x for x in labels_ if unchanged.wanted(model_id, API, x["id"])]
@@ -54,6 +60,8 @@ async def get_labels(model_id, c=None, username=None):
         labels_, model_id, c=c, known=known, track=bool(username)
     )
     update_check(data, model_id, None, API)
+    if walls is not None:
+        walls.scanned = set(asked) <= finished_labels(model_id)
 
     return data
 
@@ -264,6 +272,15 @@ async def process_tasks_get_posts_for_labels(generators, labels):
     )
 
     trace_log_raw(f"{API} content final", list(responseDict.values()), final_count=True)
+    # An empty label, in the debug log only: a scan that lost a page (a 429,
+    # an error) has said so already, as "scan stopped early" (mark_incomplete);
+    # this one finished, and the label has no posts
+    for _lbl_key, _lbl_val in responseDict.items():
+        if len(_lbl_val.get("posts", [])) == 0:
+            log.debug(
+                f"Label '{_lbl_val.get('name', _lbl_key)}' (id={_lbl_key}) has no posts"
+            )
+
     return list(responseDict.values())
 
 

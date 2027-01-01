@@ -13,6 +13,8 @@ import ofscraper.utils.settings as settings
 from ofscraper.commands.utils.strings import (
     area_str,
     avatar_str,
+    progress_str,
+    data_str,
 )
 from ofscraper.data.posts.post import post_media_process
 
@@ -217,22 +219,18 @@ class CommandManager:
         length = manager.Manager.current_model_manager.get_num_all_selected_models()
         count = progress_tasks.get_user_task_obj().completed
         areas_text = ",".join(final_post_areas)
+        log.warning(progress_str.format(count=count + 1, length=length))
+        log.warning(data_str.format(name=username))
+        if of_env.getattr("SHOW_AVATAR") and avatar:
+            log.warning(
+                avatar_str.format(avatar=avatar), extra={"discord_avatar": avatar}
+            )
         progress_updater.activity.update_task(
             description=area_str.format(
                 areas=areas_text, name=username, active=active
             ),
             visible=True,
         )
-        status_text = "[green]Active[/green]" if active else "[red]Expired[/red]"
-        sub_info = (
-            f"{status_text}, exp {user.expired_string}"
-            if user.expired_string
-            else status_text
-        )
-        area_suffix = f" — {areas_text}" if areas_text else ""
-        log.info(rf"\[{count + 1}/{length}] {username} ({sub_info}){area_suffix}")
-        if of_env.getattr("SHOW_AVATAR") and avatar:
-            log.debug(avatar_str.format(avatar=avatar))
 
     def _avatar_helper(self, ele):
         avatar = ele.avatar
@@ -241,7 +239,9 @@ class CommandManager:
             and avatar
             and settings.get_settings().userfirst
         ):
-            log.debug(avatar_str.format(avatar=avatar))
+            log.warning(
+                avatar_str.format(avatar=avatar), extra={"discord_avatar": avatar}
+            )
 
     @property
     def run_action(self):

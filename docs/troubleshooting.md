@@ -14,8 +14,8 @@ When reporting a problem, include your **GUI patch id** (sidebar version button 
 - **Linux: the GUI aborts at start** with `xcb-cursor0 or libxcb-cursor0 is needed to load the Qt xcb platform plugin` or `libGL.so.1: cannot open shared object file`: system libraries Qt needs are missing. Run the patch script again (3.17.1 `v490` or 3.14.7 `v491` and newer install them) or install them yourself. Qt names `xcb-cursor0` whichever X11 library is missing, so installing only that one may not be enough. See [Install → Linux system libraries](install.md#linux-system-libraries)
 - **OF-Scraper not found:** the script asks how to install it, or use `--target /path/to/site-packages/ofscraper`. See [Install](install.md#if-of-scraper-is-not-detected)
 - **Broken or corrupt install** (e.g. after an interrupted install, or `ofscraper` / the GUI fails to start with import errors): run the patch script for your version with `--force`, e.g. `python patch_ofscraper_3.18.2_gui.py --force`. It reinstalls OF-Scraper (3.18.2 here) and all GUI dependencies from scratch, then patches. See [Install → Repairing a broken install](install.md#repairing-a-broken-install---force)
-- **`ofscraper --gui` runs the wrong copy:** if you are inside a source folder such as `OF-Scraper-3.20.0/`, run it from another folder (e.g. your home folder)
-- **Undo the patch:** `python patch_ofscraper_3.20.0_gui.py --restore /path/to/backup` (the backup path is printed when you patch)
+- **`ofscraper --gui` runs the wrong copy:** if you are inside a source folder such as `OF-Scraper-3.20.3/`, run it from another folder (e.g. your home folder)
+- **Undo the patch:** `python patch_ofscraper_3.20.3_gui.py --restore /path/to/backup` (the backup path is printed when you patch)
 
 ## Login and authentication
 

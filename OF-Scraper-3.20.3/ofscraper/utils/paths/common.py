@@ -73,7 +73,16 @@ def getlogpath():
     # the profile this run uses (--profile), not only the one in the config:
     # two profiles at once would otherwise write to one file
     profile = profile_data.get_active_profile()
-    if data.get_rotate_logs():
+    is_daemon = False
+    try:
+        import ofscraper.utils.args.accessors.read as read_args
+        args = read_args.retriveArgs()
+        if args and getattr(args, "daemon", False):
+            is_daemon = True
+    except Exception:
+        pass
+
+    if data.get_rotate_logs() or is_daemon:
         path = (
             get_log_folder()
             / f'{profile}_{dates_manager.getLogDate().get("day")}'
@@ -87,6 +96,7 @@ def getlogpath():
     path = pathlib.Path(path).resolve()
     path.parent.mkdir(parents=True, exist_ok=True)
     return path
+
 
 
 def get_log_folder():
@@ -178,13 +188,29 @@ def expand_config_path(
     return text if text == written else os.path.normpath(text)
 
 
+def default_save_location():
+    """Built-in save location: ``~/Data/ofscraper/OnlyFans`` or ``.../Fansly``.
+
+    A Fansly run that shares a config with OnlyFans keeps the bare root, as
+    its files already go to ``<save location>/Fansly``.
+    """
+    root = of_env.getattr("SAVE_PATH_DEFAULT")
+    try:
+        from ofscraper.gui import site_context
+
+        folder = site_context.default_save_folder()
+    except Exception:
+        folder = None
+    return str(pathlib.Path(root) / folder) if folder else root
+
+
 def get_save_location(config=None, *, raw=False, config_path=None, profile=None):
     if config is False:
-        return of_env.getattr("SAVE_PATH_DEFAULT")
+        return default_save_location()
     config = config or config_wrapper.current_config()
     value = data.strip_path_quotes(
         data._first(config, "save_location", "file_options.save_location")
-        or of_env.getattr("SAVE_PATH_DEFAULT")
+        or default_save_location()
     )
     if raw:
         return value
@@ -195,6 +221,18 @@ def get_save_location(config=None, *, raw=False, config_path=None, profile=None)
         profile=profile,
         include_save_location=False,
     )
+
+
+def assert_path_under_root(path, root=None, *, label: str = "path"):
+    """Ensure *path* resolves under *root* (default: Save Location).
+
+    Returns the resolved path. Raises ValueError if it escapes the root
+    (absolute templates, ``..`` segments, or naming-script overrides).
+    """
+    from ofscraper.utils.hardening import assert_path_under_root as _assert
+
+    root_path = root if root is not None else get_save_location()
+    return _assert(path, root_path, label=label)
 
 
 def get_save_locations(config=None, *, config_path=None, profile=None):

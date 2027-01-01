@@ -38,7 +38,10 @@ def get_shared_logger(name=None):
     add_stdout_handler(logger, clear=False)
     add_other_handler(logger, clear=False)
     # Lines no handler takes stop at the logger, before they are put together
-    logger.setLevel(min(handler.level for handler in logger.handlers))
+    # GUI patch: a handler without a level (NOTSET, the GUI's console) takes
+    # every line, so it counts as 1. Set to 0 the logger would go by the root
+    # logger's level instead, WARNING, and lose every INFO and DEBUG line
+    logger.setLevel(min(handler.level or 1 for handler in logger.handlers))
     # don't propate to root
     logger.propagate = False
     if logger.name == "shared":
@@ -49,6 +52,8 @@ def get_shared_logger(name=None):
 def clearHandlers(name=None):
     log = logging.getLogger(name or "shared")
     for handler in log.handlers[:]:
+        if type(handler).__name__ in ("GUILogHandler", "_GUILogHandler"):
+            continue
         try:
             log.removeHandler(handler)
             # shared with the other loggers, and used again: see other.py

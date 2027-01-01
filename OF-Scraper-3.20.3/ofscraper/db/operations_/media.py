@@ -491,6 +491,7 @@ def mark_media_as_downloaded(
             downloaded=downloaded,
             size=size,
             skip_permanent=skip_permanent,
+            conn=conn,
         )
         conn.commit()
 
@@ -775,8 +776,10 @@ def update_media_table_download_helper(
     downloaded=None,
     size=None,
     skip_permanent=None,
+    conn=None,
 ) -> None:
-    """Record the download fields on ``curr``; the caller commits."""
+    """Record the download fields on ``curr``; the caller commits. ``conn``
+    (the cursor's connection) is needed to add a missing post's row."""
     filename = str(filename) if filename else None
     directory = str(directory) if directory else None
     insertData = [
@@ -791,6 +794,14 @@ def update_media_table_download_helper(
         # each post's copy is downloaded on its own, so only its row changes
         insertData.extend([media.id, model_id, media.post_id])
         curr.execute(mediaUpdateDownloadPost, insertData)
+        if curr.rowcount == 0:
+            # A media sent in two posts (e.g. an unbought message, then the
+            # bought one) can have no row for the post it was downloaded
+            # from: the update matched nothing and the download was never
+            # recorded, so it showed as missing and was downloaded again.
+            # Add this post's row, then mark it.
+            curr.execute(mediaInsertAPI, _api_params(conn, media, model_id))
+            curr.execute(mediaUpdateDownloadPost, insertData)
     else:
         insertData.extend([media.id, model_id])
         curr.execute(mediaUpdateDownload, insertData)

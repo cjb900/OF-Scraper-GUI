@@ -87,12 +87,19 @@ def _quarantine_file(root: pathlib.Path, path: pathlib.Path, dest_root: pathlib.
     return target
 
 
-def _sync_removed_files_to_dbs(root: pathlib.Path, removed_paths: Sequence[pathlib.Path]) -> int:
+def _sync_removed_files_to_dbs(
+    root: pathlib.Path,
+    removed_paths: Sequence[pathlib.Path],
+    data_dir: pathlib.Path | None = None,
+) -> int:
     """Mark quarantined/deleted files as permanently skipped (or not downloaded)
-    in any ``user_data.db`` under *root* so ``ofscraper db verify`` stays in sync."""
+    in any ``user_data.db`` under *root*, and under *data_dir* (the profile's
+    .data folder, where they are by default), so the next scrape doesn't
+    download them again and ``ofscraper db verify`` stays in sync."""
     if not removed_paths:
         return 0
-    dbs = sorted(p for p in root.rglob("user_data.db") if p.is_file())
+    folders = [root] + ([data_dir] if data_dir is not None else [])
+    dbs = sorted({p.resolve() for folder in folders for p in folder.rglob("user_data.db") if p.is_file()})
     if not dbs:
         return 0
     targets = {
@@ -157,6 +164,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Permanently delete flagged files instead of quarantining them.",
     )
+    parser.add_argument(
+        "--data-dir",
+        default=None,
+        help="Also update the user_data.db files in this folder (the profile's .data folder) for the files moved or deleted.",
+    )
     parser.add_argument("--json", dest="as_json", action="store_true", help="Output JSON summary.")
     return parser
 
@@ -170,6 +182,7 @@ def _default_root() -> pathlib.Path:
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(list(argv) if argv is not None else [])
     root = pathlib.Path(args.path).expanduser() if args.path else _default_root()
+    data_dir = pathlib.Path(args.data_dir).expanduser() if args.data_dir else None
     if not root.exists() or not root.is_dir():
         print(f"Folder not found: {root}")
         return 1
@@ -188,13 +201,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         action = "deleted"
         for hit in hits:
             hit.path.unlink(missing_ok=True)
-        db_rows_updated = _sync_removed_files_to_dbs(root, [h.path for h in hits])
+        db_rows_updated = _sync_removed_files_to_dbs(root, [h.path for h in hits], data_dir)
     elif args.apply or args.quarantine:
         action = "quarantined"
         moved_to = pathlib.Path(args.quarantine).expanduser() if args.quarantine else (root / _QUARANTINE_DIRNAME)
         for hit in hits:
             _quarantine_file(root, hit.path, moved_to)
-        db_rows_updated = _sync_removed_files_to_dbs(root, [h.path for h in hits])
+        db_rows_updated = _sync_removed_files_to_dbs(root, [h.path for h in hits], data_dir)
 
     if args.as_json:
         payload = {

@@ -249,7 +249,7 @@ Adds a **📺 Live Monitor** sidebar page that polls your subscriptions, detects
 
 This is **separate** from the Areas checkbox **Streams** (API VODs / stream posts in your normal scrape folders).
 
-With the 3.20.0 patch the built-in **🔴 Live** page records livestreams without a browser, on OnlyFans and Fansly ([GUI guide](gui-guide.md#live)). Use one or the other for a creator: with both watching, a stream is recorded twice (the Live page warns when this plugin's auto-capture is on).
+With the 3.20.3 patch the built-in **🔴 Live** page records livestreams without a browser, on OnlyFans and Fansly ([GUI guide](gui-guide.md#live)). Use one or the other for a creator: with both watching, a stream is recorded twice (the Live page warns when this plugin's auto-capture is on).
 
 **Highlights (plugin v1.3.18)**
 
