@@ -401,3 +401,20 @@ def test_creators_pictures_are_sent_once_and_never_in_privacy_mode(monkeypatch):
     me._faces_sent.clear()
     rust_bridge.RustBridge._send_faces(me)
     assert len(sent) == 1 and app is not None
+
+
+def test_avatars_load_when_privacy_mode_is_turned_off():
+    pytest.importorskip("PyQt6")
+    from ofscraper.gui.pages.model_selector_page import ModelSelectorPage
+
+    loads = []
+    page = types.SimpleNamespace(
+        _filtered_names=[], _all_models={}, _show_avatars=True, _toggle_avatars=loads.append
+    )
+    ModelSelectorPage._on_privacy_mode_changed(page, True)
+    assert loads == []
+    ModelSelectorPage._on_privacy_mode_changed(page, False)
+    assert loads == [True]
+    page._show_avatars = False
+    ModelSelectorPage._on_privacy_mode_changed(page, False)
+    assert loads == [True]

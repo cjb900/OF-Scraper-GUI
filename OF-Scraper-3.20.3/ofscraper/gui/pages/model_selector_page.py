@@ -910,6 +910,9 @@ class ModelSelectorPage(QWidget):
             self._populate_list(self._filtered_names)
         elif self._all_models:
             self._populate_list(sorted(self._all_models.keys()))
+        if self._show_avatars and not _enabled:
+            # ticked while Privacy mode was on: nothing was loaded then
+            self._toggle_avatars(True)
 
     # ------------------------------------------------------------------
     # Avatar loading
