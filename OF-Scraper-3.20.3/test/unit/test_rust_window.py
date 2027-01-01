@@ -352,3 +352,13 @@ def test_privacy_mode_keeps_the_time_of_a_log_line(private_run):
     line = private_run.sent[0]["list"][0][1][0][1]
     assert line.startswith("16:37:46 [INFO] Fetching [Hidden for Privacy] from ")
     assert "function" not in line and "4567" not in line
+
+
+def test_key_handlers_do_not_cancel_typing():
+    # v573-v577: `(e) => e.key === "Enter" && ...` returned false for every
+    # other key, which cancels it, so nothing could be typed in a text field
+    import re
+
+    page = pathlib.Path(__file__).resolve().parents[2] / "rust_gui" / "ui" / "app.js"
+    handlers = re.findall(r"\bonkey\w+: *\([^)]*\) *=> *(.)", page.read_text(encoding="utf-8"))
+    assert handlers and set(handlers) == {"{"}

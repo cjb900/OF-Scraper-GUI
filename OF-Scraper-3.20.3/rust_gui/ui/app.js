@@ -164,7 +164,8 @@ const DRAW = {
   line: (n) => el("input", { class: "line", type: n.secret ? "password" : "text", value: n.value, placeholder: n.hint, title: n.tip, "data-key": n.id,
     disabled: !!n.off, readOnly: !!n.fixed, spellcheck: false, autocomplete: "off",
     oninput: (e) => typed(n, e.target), onchange: (e) => typed(n, e.target, true),
-    onkeydown: (e) => e.key === "Enter" && typed(n, e.target, true, true) }),
+    // braces: a handler that returns false cancels the key press
+    onkeydown: (e) => { if (e.key === "Enter") typed(n, e.target, true, true); } }),
   text: (n) => el("textarea", { value: n.value, placeholder: n.hint, title: n.tip, "data-key": n.id, disabled: !!n.off, readOnly: !!n.fixed, spellcheck: false,
     oninput: (e) => typed(n, e.target), onchange: (e) => typed(n, e.target, true) }, n.value),
   list: (n) => el("div", { class: "scroll", "data-key": n.id }, el("ul", { class: "list" }, n.items.map((it) => el("li", { class: it.sel ? "sel" : "" },
