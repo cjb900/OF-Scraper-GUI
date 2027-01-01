@@ -7,7 +7,7 @@
 //! edits go back the same way. Nothing here draws: see ui.rs and main.rs.
 
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, ErrorKind, Write};
 use std::net::{TcpListener, TcpStream};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -150,7 +150,10 @@ pub fn start(app: &View, core: &Core, site: &str, command: &[String]) -> Result<
                 line.clear();
                 match text.strip_prefix(core.plan.prefix.as_str()) {
                     Some(rest) => channel_line(&app, &core, &site, rest.trim()),
-                    None => println!("[{}] {text}", core.label(&site)),
+                    // not println!, which panics when the terminal has gone
+                    None => {
+                        let _ = writeln!(std::io::stdout(), "[{}] {text}", core.label(&site));
+                    }
                 }
             }
         }
@@ -208,25 +211,41 @@ pub fn listen(app: View, core: Core, listener: TcpListener) {
     }
 }
 
+/// The next line, or None when the connection ended. A quiet connection isn't
+/// an ended one: a time limit that passes only means nothing was sent.
+fn next_line(reader: &mut impl BufRead) -> Option<String> {
+    let mut line = Vec::new();
+    loop {
+        match reader.read_until(b'\n', &mut line) {
+            Ok(0) if line.is_empty() => return None,
+            Ok(_) => return Some(String::from_utf8_lossy(&line).trim_end().to_string()),
+            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted) => {}
+            Err(_) => return None,
+        }
+    }
+}
+
 fn serve(app: View, core: Core, stream: TcpStream) {
     let Ok(read_half) = stream.try_clone() else { return };
     let _ = read_half.set_read_timeout(Some(Duration::from_secs(10)));
-    let mut lines = BufReader::new(read_half).lines();
-    let hello: Value = match lines.next() {
-        Some(Ok(line)) => serde_json::from_str(&line).unwrap_or(Value::Null),
-        _ => return,
-    };
+    let mut reader = BufReader::new(read_half);
+    let mut line = String::new();
+    if reader.read_line(&mut line).is_err() {
+        return;
+    }
+    let hello: Value = serde_json::from_str(&line).unwrap_or(Value::Null);
     let site = hello["site"].as_str().unwrap_or("").to_string();
     if hello["token"].as_str() != Some(core.token.as_str()) {
         return;
     }
-    let _ = stream.set_read_timeout(None);
+    // on the copy that reads: on Windows each copy of a socket has its own limit
+    let _ = reader.get_ref().set_read_timeout(None);
     match core.sites.lock().unwrap().get_mut(&site) {
         Some(running) => running.link = Some(stream),
         None => return,
     }
     to_view(&app, &site, json!({ "e": "connected" }));
-    while let Some(Ok(line)) = lines.next() {
+    while let Some(line) = next_line(&mut reader) {
         let Ok(message) = serde_json::from_str::<Value>(&line) else { continue };
         match message["e"].as_str() {
             Some("pick") => pick(&app, &core, &site, &message),
@@ -318,3 +337,26 @@ pub fn shut_down(app: &View, core: &Core) {
     });
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_quiet_connection_is_not_an_ended_one() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let mut site = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (stream, _) = listener.accept().unwrap();
+        stream.set_read_timeout(Some(Duration::from_millis(20))).unwrap();
+        let sender = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(150));
+            site.write_all(b"{\"e\":").unwrap();
+            std::thread::sleep(Duration::from_millis(150)); // in the middle of a line too
+            site.write_all("\"é\"}\nlast\n".as_bytes()).unwrap();
+        });
+        let mut reader = BufReader::new(stream);
+        assert_eq!(next_line(&mut reader).as_deref(), Some("{\"e\":\"é\"}"));
+        assert_eq!(next_line(&mut reader).as_deref(), Some("last"));
+        sender.join().unwrap();
+        assert_eq!(next_line(&mut reader), None);
+    }
+}

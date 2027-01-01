@@ -418,3 +418,38 @@ def test_avatars_load_when_privacy_mode_is_turned_off():
     page._show_avatars = False
     ModelSelectorPage._on_privacy_mode_changed(page, False)
     assert loads == [True]
+
+
+def test_on_windows_the_programs_output_reaches_the_terminal(monkeypatch, capfd):
+    import time
+
+    from ofscraper.gui import rust_host
+
+    code = ("import sys; sys.stdout.buffer.write('[OnlyFans] caf\\u00e9\\n'.encode()); "
+            "sys.stdout.flush(); print('Traceback: broken', file=sys.stderr)")
+    monkeypatch.setattr(rust_host.sys, "platform", "win32")
+    process = rust_host._start([sys.executable, "-c", code], dict(os.environ))
+    monkeypatch.undo()
+    assert process.wait(20) == 0
+    seen, end = "", time.monotonic() + 10
+    while "broken" not in seen and time.monotonic() < end:
+        seen += capfd.readouterr().out
+        time.sleep(0.05)
+    assert "[OnlyFans] caf\u00e9" in seen and "Traceback: broken" in seen
+
+
+def test_the_scrape_clock_is_sent_when_it_changes():
+    pytest.importorskip("PyQt6")
+    from ofscraper.gui.rust_bridge import RustBridge
+
+    label = types.SimpleNamespace(text=lambda: "1:05", isHidden=lambda: False)
+    page = types.SimpleNamespace(findChild=lambda _kind: types.SimpleNamespace(elapsed_label=label))
+    me = types.SimpleNamespace(window=types.SimpleNamespace(table_page=page), _elapsed="", _latest={})
+    RustBridge._note_elapsed(me)
+    assert me._latest == {"elapsed": ["1:05"]}
+    me._latest = {}
+    RustBridge._note_elapsed(me)
+    assert me._latest == {}
+    label.isHidden = lambda: True
+    RustBridge._note_elapsed(me)
+    assert me._latest == {"elapsed": [""]}

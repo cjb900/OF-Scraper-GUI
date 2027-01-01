@@ -56,6 +56,8 @@ struct Site {
     bytes: f64,
     speed: f64,
     phase: String,
+    /// How long the run has taken, as the status strip says it.
+    elapsed: String,
     filters: bool,
     memory: Memory,
 }
@@ -78,6 +80,7 @@ impl Site {
             bytes: 0.0,
             speed: 0.0,
             phase: String::new(),
+            elapsed: String::new(),
             filters: false,
             memory: Memory::default(),
         }
@@ -111,6 +114,7 @@ impl Site {
             "download_speed_updated" => self.speed = number(0),
             "scrape_phase_changed" => self.phase = text(0).replace('_', " "),
             "status_message" => self.phase = text(0),
+            "elapsed" => self.elapsed = text(0),
             _ => {}
         }
     }
@@ -469,6 +473,9 @@ impl App {
                 ui.spacing_mut().item_spacing.x = 24.0;
                 let big = if total > 0.0 { format!("{done} / {total}") } else if site.busy { "Working…".into() } else { "Ready".into() };
                 ui.label(RichText::new(big).font(bold(24.0)));
+                if !site.elapsed.is_empty() {
+                    ui.label(RichText::new(format!("Time {}", site.elapsed)).color(p.text)).on_hover_text("Elapsed scrape time");
+                }
                 ui.label(RichText::new(size(site.bytes)).color(p.soft));
                 if site.busy && site.speed > 0.0 {
                     ui.label(RichText::new(format!("{}/s", size(site.speed))).color(p.soft));

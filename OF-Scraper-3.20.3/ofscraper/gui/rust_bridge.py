@@ -522,6 +522,7 @@ class RustBridge(QObject):
         self._events: list = []
         self._latest: dict = {}
         self._said: dict = {}
+        self._elapsed = ""
         self._log: deque = deque(maxlen=LOG_KEPT)  # (level, text) as logged
         self._log_new = 0  # how many of them are still to be sent
         self._log_all = False
@@ -568,6 +569,17 @@ class RustBridge(QObject):
         """What is already on screen follows the setting too."""
         self._log_all = True
         self._latest = {**self._said, **self._latest}
+
+    def _note_elapsed(self):
+        """The run's clock, from the status strip (hidden when there is none)."""
+        from ofscraper.gui.widgets.status_strip import StatusStrip
+
+        strip = self.window.table_page.findChild(StatusStrip)
+        label = getattr(strip, "elapsed_label", None)
+        text = label.text() if label is not None and not label.isHidden() else ""
+        if text != self._elapsed:
+            self._elapsed = text
+            self._latest["elapsed"] = [text]
 
     def _send_events(self):
         events, self._events = self._events, []
@@ -819,6 +831,7 @@ class RustBridge(QObject):
             self.link.send({"e": "view", **changed})
         self._send_rows()
         self._send_faces()
+        self._note_elapsed()
         self._send_events()
 
     # --- input from the Rust window
@@ -829,6 +842,7 @@ class RustBridge(QObject):
             self._last = {}
             self._rows_reset = self._log_all = True
             self._faces_sent.clear()
+            self._elapsed = ""
             return
         if kind == "nav":
             self._later(lambda: self.window._navigate(str(message.get("page"))))

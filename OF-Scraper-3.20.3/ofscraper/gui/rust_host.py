@@ -18,6 +18,7 @@ import platform
 import signal
 import subprocess
 import sys
+import threading
 
 log = logging.getLogger("shared")
 
@@ -107,6 +108,36 @@ def _make_runnable(path: pathlib.Path) -> None:
         path.chmod(path.stat().st_mode | 0o755)
 
 
+def _show_output(stream) -> None:
+    """Print what the window and the sites print, in this terminal."""
+    with stream:
+        for raw in iter(stream.readline, b""):
+            out = sys.stdout
+            if out is None:  # started without a terminal: still read it all
+                continue
+            text = raw.decode("utf-8", "replace").rstrip("\r\n") + "\n"
+            try:
+                try:
+                    out.write(text)
+                except UnicodeEncodeError:
+                    out.write(text.encode("ascii", "replace").decode("ascii"))
+                out.flush()
+            except (OSError, ValueError):  # the terminal was closed
+                continue
+
+
+def _start(command, env):
+    """Start the program. On Windows it is a program without a terminal, so
+    its output is read here; elsewhere it writes to this terminal itself."""
+    if sys.platform != "win32":
+        return subprocess.Popen(command, env=env)
+    process = subprocess.Popen(
+        command, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
+    )
+    threading.Thread(target=_show_output, args=(process.stdout,), name="rust-output", daemon=True).start()
+    return process
+
+
 def run(manager=None) -> bool:
     """Run the Rust window until it closes. False: use the PyQt6 windows."""
     if not wanted():
@@ -122,7 +153,7 @@ def run(manager=None) -> bool:
         _write_desktop_entry()
         env = dict(os.environ)
         env[ENV_PLAN] = json.dumps(build_plan(read_args.retriveArgs(), sys.argv[1:]))
-        process = subprocess.Popen([str(program)], env=env)
+        process = _start([str(program)], env)
     except Exception as e:
         log.warning(f"[GUI] the Rust window couldn't start ({e}); using the PyQt6 one")
         return False
