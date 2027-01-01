@@ -45,6 +45,8 @@ pub struct Edit {
 pub struct Memory {
     edits: HashMap<(u64, usize, usize), Edit>,
     pages: HashMap<u64, Page>,
+    /// The creators' pictures, by name.
+    pub faces: HashMap<String, egui::TextureHandle>,
 }
 
 pub struct Draw<'a> {
@@ -737,9 +739,26 @@ impl Draw<'_> {
             let middle = rect.center().y;
             look::box_mark(ui, egui::Rect::from_center_size(egui::pos2(rect.left() + 21.0, middle), vec2(18.0, 18.0)), ticked, false, p);
             let face = egui::pos2(rect.left() + 58.0, middle);
-            paint.circle_filled(face, 17.0, p.raised);
+            let picture = if on(n, "faces") { self.mem.faces.get(name).cloned() } else { None };
+            if let Some(picture) = &picture {
+                let round = egui::Rect::from_center_size(face, vec2(36.0, 36.0));
+                // the middle square of a picture that isn't square
+                let [w, h] = picture.resolution().map(|x| x as f32);
+                let part = vec2((h / w).min(1.0), (w / h).min(1.0));
+                let uv = egui::Rect::from_center_size(egui::pos2(0.5, 0.5), part);
+                let image = egui::Image::new((picture.id(), round.size())).uv(uv).corner_radius(18);
+                image.paint_at(ui, round);
+                let link = ui.interact(round, Id::unique(("face", n["id"].as_u64(), item[0].as_u64())), Sense::click());
+                if link.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Open their page").clicked() {
+                    self.send(json!({ "c": "face", "id": n["id"], "row": item[0] }));
+                }
+            } else {
+                paint.circle_filled(face, 17.0, p.raised);
+            }
             let first = if name.starts_with('[') { "•".into() } else { name.chars().take(1).flat_map(char::to_uppercase).collect::<String>() };
-            paint.text(face, egui::Align2::CENTER_CENTER, first, bold(14.0), p.soft);
+            if picture.is_none() {
+                paint.text(face, egui::Align2::CENTER_CENTER, first, bold(14.0), p.soft);
+            }
             let left = rect.left() + 86.0;
             paint.text(egui::pos2(left, middle - 10.0), egui::Align2::LEFT_CENTER, name, bold(14.0), p.text);
             let (since, price) = (item[2].as_str().unwrap_or(""), item[3].as_str().unwrap_or("0"));

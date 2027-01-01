@@ -362,3 +362,42 @@ def test_key_handlers_do_not_cancel_typing():
     page = pathlib.Path(__file__).resolve().parents[2] / "rust_gui" / "ui" / "app.js"
     handlers = re.findall(r"\bonkey\w+: *\([^)]*\) *=> *(.)", page.read_text(encoding="utf-8"))
     assert handlers and set(handlers) == {"{"}
+
+
+def test_creators_pictures_are_sent_once_and_never_in_privacy_mode(monkeypatch):
+    pytest.importorskip("PyQt6")
+    import base64
+
+    from PyQt6.QtGui import QColor, QIcon, QPixmap
+    from PyQt6.QtWidgets import QApplication
+
+    from ofscraper.gui import rust_bridge
+    from ofscraper.gui.utils import privacy_mode
+
+    app = QApplication.instance() or QApplication([])
+    picture = QPixmap(40, 30)
+    picture.fill(QColor(255, 0, 0))
+    page = types.SimpleNamespace(_show_avatars=True, _avatar_cache={"jane_doe": QIcon(picture)})
+    sent = []
+    me = types.SimpleNamespace(
+        window=types.SimpleNamespace(model_page=page), _faces_sent=set(),
+        link=types.SimpleNamespace(send=sent.append),
+    )
+    me._faces_shown = lambda: rust_bridge.RustBridge._faces_shown(me)
+
+    monkeypatch.setattr(privacy_mode, "_enabled", True)
+    rust_bridge.RustBridge._send_faces(me)
+    assert sent == []
+
+    monkeypatch.setattr(privacy_mode, "_enabled", False)
+    rust_bridge.RustBridge._send_faces(me)
+    rust_bridge.RustBridge._send_faces(me)
+    [[name, width, height, data]] = sent[0]["faces"]
+    assert len(sent) == 1 and name == "jane_doe"
+    pixels = base64.b64decode(data)
+    assert len(pixels) == width * height * 4 and pixels[:4] == b"\xff\x00\x00\xff"
+
+    page._show_avatars = False
+    me._faces_sent.clear()
+    rust_bridge.RustBridge._send_faces(me)
+    assert len(sent) == 1 and app is not None

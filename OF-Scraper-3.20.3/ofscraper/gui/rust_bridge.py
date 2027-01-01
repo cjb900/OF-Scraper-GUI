@@ -59,6 +59,7 @@ log = logging.getLogger("shared")
 ENV_RUST = "OFSC_GUI_RUST"
 TICK_MS = 120
 MAX_TABLE_ROWS = 500
+FACES_AT_ONCE = 60  # creators' pictures sent per tick
 MAX_HTML = 400_000
 LOG_LINES = 1500  # at most, at a time
 LOG_KEPT = 3000  # to send again when Privacy mode changes
@@ -527,6 +528,7 @@ class RustBridge(QObject):
         self._rows_sent = 0
         self._rows_reset = True
         self._cells: dict = {}
+        self._faces_sent: set = set()
         self._picks: dict = {}
         self._install_signals()
         self._install_table_hooks()
@@ -666,7 +668,35 @@ class RustBridge(QObject):
                 str(getattr(model, "final_current_price", 0) or 0),
                 it.checkState() == Qt.CheckState.Checked,
             ])
-        return {"t": "creators", "id": self.describe.ident(page.model_list), "items": items}
+        node = {"t": "creators", "id": self.describe.ident(page.model_list), "items": items}
+        if self._faces_shown():
+            node["faces"] = 1
+        return node
+
+    def _faces_shown(self) -> bool:
+        from ofscraper.gui.utils.privacy_mode import is_privacy_mode
+
+        return bool(self.window.model_page._show_avatars) and not is_privacy_mode()
+
+    def _send_faces(self):
+        """The creators' pictures (Show Avatars), each once, as they arrive."""
+        if not self._faces_shown():
+            return
+        import base64
+
+        from PyQt6.QtGui import QImage
+
+        cache = self.window.model_page._avatar_cache
+        faces = []
+        for name in [n for n in cache if n not in self._faces_sent][:FACES_AT_ONCE]:
+            self._faces_sent.add(name)
+            image = cache[name].pixmap(40, 40).toImage().convertToFormat(QImage.Format.Format_RGBA8888)
+            if image.isNull():
+                continue
+            data = image.constBits().asstring(image.sizeInBytes())
+            faces.append([name, image.width(), image.height(), base64.b64encode(data).decode("ascii")])
+        if faces:
+            self.link.send({"e": "faces", "faces": faces})
 
     def _badges(self):
         """[name as shown, state, the error] of each creator in the run."""
@@ -788,6 +818,7 @@ class RustBridge(QObject):
             self._last.update(changed)
             self.link.send({"e": "view", **changed})
         self._send_rows()
+        self._send_faces()
         self._send_events()
 
     # --- input from the Rust window
@@ -797,6 +828,7 @@ class RustBridge(QObject):
         if kind == "sync":  # the window (re)loaded: send everything again
             self._last = {}
             self._rows_reset = self._log_all = True
+            self._faces_sent.clear()
             return
         if kind == "nav":
             self._later(lambda: self.window._navigate(str(message.get("page"))))
@@ -831,12 +863,25 @@ class RustBridge(QObject):
             self._later(lambda: _alive(widget) and apply_value(widget, message))
         elif kind == "click":
             self._later(lambda: _alive(widget) and widget.isEnabled() and not widget.isHidden() and widget.click())
+        elif kind == "face":  # a creator's picture was clicked: their page
+            self._later(lambda: _alive(widget) and self._open_creator(widget, message.get("row")))
         elif kind == "close":
             self._later(lambda: _alive(widget) and widget.close())
         elif kind == "link":
             self._later(lambda: _alive(widget) and self._follow(widget, str(message.get("href") or "")))
         elif kind == "menu":
             self._later(lambda: _alive(widget) and self._choose(widget, message.get("i")))
+
+    def _open_creator(self, creators, row):
+        from PyQt6.QtCore import QUrl
+        from PyQt6.QtGui import QDesktopServices
+
+        from ofscraper.gui.site_context import profile_url
+
+        item = creators.item(int(row)) if row is not None else None
+        name = item.data(Qt.ItemDataRole.UserRole) if item is not None else None
+        if name and self._faces_shown():
+            QDesktopServices.openUrl(QUrl(profile_url(name)))
 
     def _later(self, action):
         # queued: a click that opens a dialog runs until the dialog closes

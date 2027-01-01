@@ -307,6 +307,19 @@ impl App {
                     r.as_array().into_iter().flatten().map(|c| c.as_str().unwrap_or("").to_string()).collect()
                 }));
             }
+            "faces" => {
+                for face in list(&m, "faces") {
+                    let size = [1, 2].map(|k| face[k].as_u64().unwrap_or(0) as usize);
+                    let data = base64::engine::general_purpose::STANDARD.decode(face[3].as_str().unwrap_or("")).unwrap_or_default();
+                    if size[0] * size[1] == 0 || data.len() != size[0] * size[1] * 4 {
+                        continue;
+                    }
+                    let name = face[0].as_str().unwrap_or("").to_string();
+                    let image = egui::ColorImage::from_rgba_unmultiplied(size, &data);
+                    let texture = self.view.ctx.load_texture(format!("face {name}"), image, egui::TextureOptions::LINEAR);
+                    site.memory.faces.insert(name, texture);
+                }
+            }
             "cells" => {
                 for change in list(&m, "cells") {
                     let (r, c) = (change[0].as_u64().unwrap_or(0) as usize, change[1].as_u64().unwrap_or(0) as usize);
