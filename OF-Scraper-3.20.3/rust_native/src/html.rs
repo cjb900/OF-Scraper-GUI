@@ -1,7 +1,10 @@
 //! The formatted text of Qt labels and help pages, as far as the window shows
 //! it: headings, bold, code, links, lists and plain table rows.
 
-use eframe::egui::{self, vec2, FontFamily, FontId, RichText, Ui};
+use std::collections::{HashMap, HashSet};
+
+use eframe::egui::{self, vec2, FontFamily, FontId, RichText, Sense, Ui};
+use serde_json::Value;
 
 use crate::look::{bold, Pal};
 
@@ -12,6 +15,8 @@ pub struct Span {
     pub italic: bool,
     pub code: bool,
     pub link: Option<String>,
+    /// A picture in place of text: where it is, and how wide (0: as it is).
+    pub picture: Option<(String, f32)>,
 }
 
 #[derive(Default, Debug, PartialEq)]
@@ -20,10 +25,28 @@ pub struct Block {
     pub bullet: bool,
     pub rule: bool,
     pub spans: Vec<Span>,
+    pub anchors: Vec<String>,
+}
+
+/// Where to go in a page.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Jump {
+    Top,
+    Anchor(String),
+    /// A search's find: the text of the paragraph it is in.
+    Text(String),
+    /// Where the page was before it changed: an anchor and the distance from it.
+    Kept(String, f32),
 }
 
 pub struct Page {
     pub key: u64,
+    pub doc: String,
+    pub jump: Option<Jump>,
+    /// The last anchor above the top of the view, and how far above.
+    top: Option<(String, f32)>,
+    found: Option<usize>,
+    asked: HashSet<String>,
     blocks: Vec<Block>,
     heights: Vec<f32>,
     width: f32,
@@ -156,6 +179,13 @@ pub fn parse(html: &str) -> Vec<Block> {
                 fresh(&mut blocks);
                 blocks.last_mut().unwrap().heading = if closing { 0 } else { name.as_bytes()[1] - b'0' };
             }
+            "img" if !closing => {
+                let src = attribute(tag, "src").unwrap_or_default();
+                let width = attribute(tag, "width").and_then(|w| w.parse().ok()).unwrap_or(0.0);
+                if src.starts_with("file:") {
+                    blocks.last_mut().unwrap().spans.push(Span { picture: Some((src, width)), link: now.link.clone(), ..Default::default() });
+                }
+            }
             "b" | "strong" | "i" | "em" | "code" | "tt" | "a" | "span" => {
                 if closing {
                     if let Some(k) = styles.iter().rposition(|(n, _)| *n == name) {
@@ -165,6 +195,9 @@ pub fn parse(html: &str) -> Vec<Block> {
                     continue;
                 }
                 styles.push((name.clone(), now.clone()));
+                if let (true, Some(anchor)) = (name == "a", attribute(tag, "name")) {
+                    blocks.last_mut().unwrap().anchors.push(anchor);
+                }
                 let css = attribute(tag, "style").unwrap_or_default().replace(' ', "");
                 match name.as_str() {
                     "b" | "strong" => now.bold = true,
@@ -181,9 +214,18 @@ pub fn parse(html: &str) -> Vec<Block> {
             _ => {}
         }
     }
-    blocks.retain(|b| b.rule || b.spans.iter().any(|s| !s.text.trim().is_empty()));
+    let seen = |s: &Span| s.picture.is_some() || !s.text.trim().is_empty();
+    let mut waiting = Vec::new(); // anchors of a block that isn't drawn go to the next one
+    blocks.retain_mut(|b| {
+        waiting.append(&mut b.anchors);
+        let kept = b.rule || b.spans.iter().any(seen);
+        if kept {
+            b.anchors = std::mem::take(&mut waiting);
+        }
+        kept
+    });
     for b in &mut blocks {
-        while b.spans.last().is_some_and(|s| s.text.trim().is_empty()) {
+        while b.spans.last().is_some_and(|s| !seen(s)) {
             b.spans.pop();
         }
     }
@@ -199,29 +241,95 @@ pub fn plain(text: &str) -> String {
     lines.join("\n")
 }
 
+/// Words only, to compare a paragraph with the one a search found.
+fn words(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 impl Page {
-    pub fn new(key: u64, html: &str) -> Self {
+    /// `old` is what was shown in the same place: the view stays where it was
+    /// when only the pictures or an opened section changed.
+    pub fn new(key: u64, html: &str, doc: &str, old: Option<Page>) -> Self {
         let blocks = parse(html);
-        Page { key, heights: vec![0.0; blocks.len()], blocks, width: 0.0 }
+        let jump = old.and_then(|old| match (old.doc == doc, old.jump, old.top) {
+            (_, Some(jump), _) => Some(jump),
+            (false, _, _) => Some(Jump::Top),
+            (true, _, Some((name, by))) => Some(Jump::Kept(name, by)),
+            _ => None,
+        });
+        let heights = vec![0.0; blocks.len()];
+        Page { key, doc: doc.into(), jump, top: None, found: None, asked: HashSet::new(), heights, blocks, width: 0.0 }
+    }
+
+    fn picture(ui: &mut Ui, p: Pal, width: f32, size: Option<(f32, f32)>, shown: Option<&egui::TextureHandle>) -> egui::Response {
+        let (w, h) = size.unwrap_or((16.0, 9.0));
+        let width = if width > 0.0 { width } else { w }.min(ui.available_width()).max(8.0);
+        let (rect, r) = ui.allocate_exact_size(vec2(width, width * h / w), Sense::click());
+        match shown {
+            Some(texture) => {
+                let all = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+                ui.painter().image(texture.id(), rect, all, egui::Color32::WHITE);
+            }
+            None => {
+                ui.painter().rect_filled(rect, 6.0, p.raised);
+            }
+        }
+        r
     }
 
     /// Draws it; returns a link that was clicked. Blocks out of view only keep
     /// their place.
-    pub fn show(&mut self, ui: &mut Ui, p: Pal) -> Option<String> {
+    /// `sizes` are the pictures' own sizes; `ask` gets the pictures that are
+    /// needed now, with the width in screen pixels.
+    pub fn show(
+        &mut self, ui: &mut Ui, p: Pal, sizes: &Value, pictures: &mut HashMap<String, egui::TextureHandle>, ask: &mut Vec<(String, u32)>,
+    ) -> Option<String> {
         let width = ui.available_width();
         if (width - self.width).abs() > 0.5 {
             self.width = width;
             self.heights.fill(0.0);
         }
         let mut clicked = None;
-        for (block, height) in self.blocks.iter().zip(&mut self.heights) {
+        let view = ui.clip_rect();
+        let start = ui.cursor().min;
+        let jump = self.jump.take();
+        let target = match &jump {
+            Some(Jump::Anchor(name) | Jump::Kept(name, _)) => self.blocks.iter().position(|b| b.anchors.contains(name)),
+            Some(Jump::Text(text)) => {
+                let text = words(text);
+                let full = |b: &Block| words(&b.spans.iter().map(|s| s.text.as_str()).collect::<String>());
+                // a table row is one block here, and a paragraph per cell there
+                let at = self.blocks.iter().position(|b| full(b) == text).or_else(|| self.blocks.iter().position(|b| full(b).contains(&text)));
+                self.found = at;
+                at
+            }
+            _ => None,
+        };
+        let mut goal = None;
+        // a picture can be on the page twice: it is let go of when no copy is near
+        let (mut near, mut far): (HashSet<&String>, HashSet<&String>) = Default::default();
+        self.top = None;
+        for (at, (block, height)) in self.blocks.iter().zip(&mut self.heights).enumerate() {
+            let above = view.top() - ui.cursor().top();
+            if above >= 0.0 {
+                if let Some(name) = block.anchors.last() {
+                    self.top = Some((name.clone(), above));
+                }
+            }
+            if target == Some(at) {
+                goal = Some(ui.cursor().top());
+            }
             if *height > 0.0 {
                 let place = egui::Rect::from_min_size(ui.cursor().min, vec2(width, *height));
                 if !ui.is_rect_visible(place) {
+                    let away = place.bottom() < view.top() - 4000.0 || place.top() > view.bottom() + 4000.0;
+                    let used = block.spans.iter().filter_map(|s| s.picture.as_ref().map(|(src, _)| src));
+                    if away { &mut far } else { &mut near }.extend(used);
                     ui.allocate_space(vec2(width, *height));
                     continue;
                 }
             }
+            near.extend(block.spans.iter().filter_map(|s| s.picture.as_ref().map(|(src, _)| src)));
             let drawn = ui.vertical(|ui| {
                 if block.rule {
                     ui.separator();
@@ -244,6 +352,20 @@ impl Page {
                         ui.label(RichText::new("   •  ").color(p.soft));
                     }
                     for span in &block.spans {
+                        if let Some((src, width)) = &span.picture {
+                            let size = &sizes[src];
+                            let size = size[0].as_f64().zip(size[1].as_f64()).filter(|(w, h)| *w > 0.0 && *h > 0.0).map(|(w, h)| (w as f32, h as f32));
+                            let r = Self::picture(ui, p, *width, size, pictures.get(src));
+                            if !pictures.contains_key(src) && ui.is_rect_visible(r.rect) && self.asked.insert(src.clone()) {
+                                ask.push((src.clone(), (r.rect.width() * ui.ctx().pixels_per_point()).round() as u32));
+                            }
+                            if let Some(href) = &span.link {
+                                if r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                                    clicked = Some(href.clone());
+                                }
+                            }
+                            continue;
+                        }
                         if span.text == "\n" {
                             ui.end_row();
                             continue;
@@ -273,6 +395,23 @@ impl Page {
                 });
             });
             *height = drawn.response.rect.height();
+            if self.found == Some(at) {
+                let area = drawn.response.rect.expand2(vec2(6.0, 3.0));
+                ui.painter().rect_stroke(area, 6.0, egui::Stroke::new(1.5, p.accent), egui::StrokeKind::Outside);
+            }
+        }
+        for src in far.difference(&near) {
+            pictures.remove(*src);
+            self.asked.remove(*src);
+        }
+        let line = |y: f32| egui::Rect::from_min_size(egui::pos2(start.x, y), vec2(1.0, 1.0));
+        let now = egui::style::ScrollAnimation::none();
+        match (jump, goal) {
+            (Some(Jump::Top), _) => ui.scroll_to_rect_animation(line(start.y - 10_000.0), Some(egui::Align::TOP), now),
+            (Some(Jump::Kept(_, by)), Some(y)) => ui.scroll_to_rect_animation(line(y + by), Some(egui::Align::TOP), now),
+            (Some(Jump::Text(_)), Some(y)) => ui.scroll_to_rect_animation(line(y), Some(egui::Align::Center), now),
+            (Some(_), Some(y)) => ui.scroll_to_rect_animation(line(y - 8.0), Some(egui::Align::TOP), now),
+            _ => {}
         }
         clicked
     }
@@ -291,6 +430,54 @@ mod tests {
         assert!(b[0].spans[1].bold);
         assert_eq!(b[0].spans[3].link.as_deref(), Some("https://x.test/?a=1&b"));
         assert!(b[1].bullet);
+    }
+
+    #[test]
+    fn pictures_and_places_to_jump_to_are_found() {
+        let html = "<p><a name=\"early\"></a></p><h2><a name=\"set-up\"></a><span>Set up</span></h2>\
+            <td><p align=\"center\"><a href=\"https://x.test\"><img src=\"file:///tmp/a%20b.png\" width=\"600\" /></a><br /><span>Dark</span></p></td>\
+            <p><img src=\"https://x.test/remote.png\" /></p>";
+        let b = parse(html);
+        assert_eq!(b.len(), 2, "{b:?}");
+        assert_eq!(b[0].anchors, ["early", "set-up"]);
+        assert_eq!(b[1].spans[0].picture, Some(("file:///tmp/a%20b.png".into(), 600.0)));
+        assert_eq!(b[1].spans[0].link.as_deref(), Some("https://x.test"));
+    }
+
+    #[test]
+    fn a_page_stays_in_place_when_its_pictures_arrive() {
+        let mut old = Page::new(1, "<h2><a name=\"a\"></a>A</h2>", "guide", None);
+        assert!(old.jump.is_none());
+        old.top = Some(("a".into(), 40.0));
+        let same = Page::new(2, "<h2><a name=\"a\"></a>A</h2><p>more</p>", "guide", Some(old));
+        assert_eq!(same.jump, Some(Jump::Kept("a".into(), 40.0)));
+        let mut read = same;
+        read.jump = None;
+        assert_eq!(Page::new(3, "<p>x</p>", "install", Some(read)).jump, Some(Jump::Top));
+    }
+
+    #[test]
+    fn a_picture_used_twice_is_asked_for_once() {
+        let picture = "<p><img src=\"file:///a.png\" width=\"100\"></p>";
+        let html = format!("{picture}{}{picture}", "<p>text</p>".repeat(900));
+        let mut page = Page::new(1, &html, "guide", None);
+        let (ctx, mut pictures, mut asks) = (egui::Context::default(), HashMap::new(), 0);
+        crate::look::fonts(&ctx);
+        for _ in 0..6 {
+            let mut drawn = ctx.run_ui(egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(800.0, 600.0))), ..Default::default() }, |ui| {
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    let mut ask = Vec::new();
+                    page.show(ui, crate::look::palette(true), &Value::Null, &mut pictures, &mut ask);
+                    for (src, _) in ask {
+                        asks += 1;
+                        let image = egui::ColorImage::filled([1, 1], egui::Color32::RED);
+                        pictures.insert(src, ui.ctx().load_texture("a", image, Default::default()));
+                    }
+                });
+            });
+            drawn.textures_delta.clear();
+        }
+        assert_eq!((asks, pictures.len()), (1, 1));
     }
 
     #[test]

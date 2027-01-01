@@ -12,7 +12,7 @@ use eframe::egui::{
 use egui_extras::{Column, TableBuilder};
 use serde_json::{json, Value};
 
-use crate::html::{plain, Page};
+use crate::html::{plain, Jump, Page};
 use crate::look::{self, bold, Pal};
 
 /// A field's text goes out this long after the last key.
@@ -47,7 +47,9 @@ pub struct Edit {
 pub struct Memory {
     edits: HashMap<(u64, usize, usize), Edit>,
     pages: HashMap<u64, Page>,
-    /// The creators' pictures, by name.
+    /// Where a page (by its id) has to go when it is drawn next.
+    pub jumps: HashMap<u64, Jump>,
+    /// The creators' pictures by name, and the Help pages' by address.
     pub faces: HashMap<String, egui::TextureHandle>,
 }
 
@@ -422,9 +424,17 @@ impl Draw<'_> {
         let (id, key) = (n["id"].as_u64().unwrap_or(0), hash(html));
         let mut page = match self.mem.pages.remove(&id) {
             Some(page) if page.key == key => page,
-            _ => Page::new(key, html),
+            old => Page::new(key, html, s(n, "doc"), old),
         };
-        if let Some(href) = ui.vertical(|ui| page.show(ui, self.p)).inner {
+        if let Some(jump) = self.mem.jumps.remove(&id) {
+            page.jump = Some(jump);
+        }
+        let mut ask = Vec::new();
+        let href = ui.vertical(|ui| page.show(ui, self.p, &n["pics"], &mut self.mem.faces, &mut ask)).inner;
+        for (src, width) in ask {
+            self.send(json!({ "c": "help_picture", "id": id, "src": src, "w": width }));
+        }
+        if let Some(href) = href {
             self.send(json!({ "c": "link", "id": id, "href": href }));
         }
         self.mem.pages.insert(id, page);

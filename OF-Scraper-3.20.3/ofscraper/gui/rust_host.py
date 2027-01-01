@@ -4,8 +4,8 @@ The Rust program shows the OnlyFans / Fansly tabs and starts one GUI process
 per site, as site_host.py does. Each site process is the normal GUI without a
 visible window; rust_bridge.py connects it to the Rust window.
 
-OFSC_GUI_FRONTEND=qt uses the PyQt6 windows instead. They are also used when
-the Rust program is missing or can't start.
+OFSC_GUI_FRONTEND=qt uses the PyQt6 windows instead. They are also used in
+Docker, and when the Rust program is missing or can't start.
 """
 
 from __future__ import annotations
@@ -31,7 +31,11 @@ NOT_STARTED = 97
 
 
 def wanted() -> bool:
-    return os.environ.get(ENV_FRONTEND, "rust").strip().lower() not in ("qt", "pyqt", "python")
+    from ofscraper.gui.utils.install_info import in_docker
+
+    # not tried in Docker, which has no graphics card: only when asked for
+    usual = "qt" if in_docker() else "rust"
+    return (os.environ.get(ENV_FRONTEND) or usual).strip().lower() not in ("qt", "pyqt", "python")
 
 
 def binary() -> pathlib.Path | None:

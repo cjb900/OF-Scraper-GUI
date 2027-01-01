@@ -23,6 +23,7 @@ use eframe::egui::{
 use egui_extras::{Column, TableBuilder};
 use serde_json::{json, Value};
 
+use html::Jump;
 use look::{bold, Pal};
 use sites::{Core, Plan, Shared, View};
 use ui::{list, on, s, Draw, Memory};
@@ -347,6 +348,10 @@ impl App {
                     let texture = self.view.ctx.load_texture(format!("face {name}"), image, egui::TextureOptions::LINEAR);
                     site.memory.faces.insert(name, texture);
                 }
+            }
+            "jump" => {
+                let to = if m["text"].is_string() { Jump::Text(s(&m, "text").into()) } else { Jump::Anchor(s(&m, "name").into()) };
+                site.memory.jumps.insert(m["id"].as_u64().unwrap_or(0), to);
             }
             "cells" => {
                 for change in list(&m, "cells") {

@@ -68,5 +68,5 @@ docs/*
 !docs/adr/
 
 repomix-output*
-# the Rust window: built by rust_gui/build.sh, carried by the patch script
+# the Rust window: built by rust_native/build.sh, carried by the patch script
 /ofscraper/gui/rust_bin/

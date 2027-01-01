@@ -448,6 +448,7 @@ class HelpPage(QWidget):
             self.viewer.setMarkdown(md)
             return
         self._rendered = page
+        self.viewer.setProperty("doc", self._current)
         self.viewer.setHtml(page.html)
         if self._images is not None and page.images:
             self._images.request(page.images)

@@ -16,6 +16,7 @@ import json
 import logging
 import os
 import socket
+import re
 import threading
 import time
 from collections import deque
@@ -61,7 +62,7 @@ ENV_RUST = "OFSC_GUI_RUST"
 TICK_MS = 120
 MAX_TABLE_ROWS = 500
 FACES_AT_ONCE = 60  # creators' pictures sent per tick
-MAX_HTML = 400_000
+MAX_HTML = 2_000_000
 LOG_LINES = 1500  # at most, at a time
 LOG_KEPT = 3000  # to send again when Privacy mode changes
 
@@ -109,6 +110,27 @@ class Speed:
             self.count(size)
 
         download_session.get_token = counted
+
+
+_PICTURE = re.compile(r'<img src="(file:[^"]+)"')
+_picture_sizes: dict = {}
+
+
+def _pictures(html: str) -> dict:
+    """{address: [width, height]} of a page's pictures, which are on disk."""
+    from PyQt6.QtCore import QUrl
+
+    from ofscraper.gui.utils.help_docs import _image_size
+
+    found = {}
+    for src in _PICTURE.findall(html):
+        if src not in _picture_sizes:
+            size = _image_size(QUrl(src).toLocalFile())
+            if not size:
+                continue
+            _picture_sizes[src] = list(size)
+        found[src] = _picture_sizes[src]
+    return found
 
 
 def _menu_actions(menu) -> list:
@@ -364,7 +386,12 @@ class Describer:
             return node
         if isinstance(w, QTextBrowser):
             html = w.toHtml()
-            return {"t": "html", "id": number, "html": html[:MAX_HTML], "cut": len(html) > MAX_HTML}
+            node = {"t": "html", "id": number, "html": html[:MAX_HTML], "cut": len(html) > MAX_HTML,
+                    "doc": str(w.property("doc") or "")}
+            pictures = _pictures(node["html"])
+            if pictures:
+                node["pics"] = pictures
+            return node
         if isinstance(w, (QPlainTextEdit, QTextEdit)):
             node = {"t": "text", "id": number, "value": w.toPlainText()[-200_000:],
                     "hint": w.placeholderText()}
@@ -617,6 +644,8 @@ class RustBridge(QObject):
         self._picks: dict = {}
         self._install_signals()
         self._install_table_hooks()
+        self._help_jump = None
+        self._install_help_hooks()
         self._speed.install()
         self._install_file_dialogs()
         self._install_clipboard()
@@ -710,6 +739,56 @@ class RustBridge(QObject):
 
         table._rebuild_table, table.clear_all = _rebuild, _clear
         table.itemChanged.connect(self._on_item)
+
+    def _install_help_hooks(self):
+        """Help scrolls its own, hidden page: tell the window where to go too."""
+        from ofscraper.gui.pages import help_page
+
+        scroll, find = help_page.HelpPage._scroll_to_name, help_page.HelpBrowser.find
+
+        def _scroll(page, anchor, offset=None):
+            # with an offset it only keeps its place after drawing again
+            if offset is None:
+                name = page._rendered.anchors.get(anchor, anchor) if page._rendered else anchor
+                self._help_jump = (page.viewer, {"name": name})
+            return scroll(page, anchor, offset or 0)
+
+        def _find(viewer, *args):
+            found = find(viewer, *args)
+            if found:
+                self._help_jump = (viewer, {"text": viewer.textCursor().block().text()})
+            return found
+
+        help_page.HelpPage._scroll_to_name, help_page.HelpBrowser.find = _scroll, _find
+
+    def _send_jump(self):
+        if self._help_jump is None:
+            return
+        (viewer, to), self._help_jump = self._help_jump, None
+        if _alive(viewer):
+            self.link.send({"e": "jump", "id": self.describe.ident(viewer), **to})
+
+    def _send_picture(self, viewer, src, width):
+        """A picture of the page shown, at the size it is drawn."""
+        import base64
+
+        from PyQt6.QtCore import QSize, QUrl
+        from PyQt6.QtGui import QImage, QImageReader
+
+        if src not in _pictures(viewer.toHtml()):
+            return
+        natural = QSize(*_picture_sizes[src])
+        size = natural.scaled(QSize(min(max(int(width), 8), 2000), 4000), Qt.AspectRatioMode.KeepAspectRatio)
+        path = QUrl(src).toLocalFile()
+        reader = QImageReader(path)
+        if size.width() < natural.width() or path.endswith(".svg"):
+            reader.setScaledSize(size)
+        image = reader.read().convertToFormat(QImage.Format.Format_RGBA8888)
+        if image.isNull():
+            return
+        data = image.constBits().asstring(image.sizeInBytes())
+        self.link.send({"e": "faces", "faces": [
+            [src, image.width(), image.height(), base64.b64encode(data).decode("ascii")]]})
 
     def _on_item(self, item):
         """A cell the table changed itself (the cart, likes)."""
@@ -982,6 +1061,7 @@ class RustBridge(QObject):
             self._last.update(changed)
             self.link.send({"e": "view", **changed})
         self._send_rows()
+        self._send_jump()
         self._send_faces()
         self._note_elapsed()
         self._note_speed()
@@ -1036,6 +1116,9 @@ class RustBridge(QObject):
             self._later(lambda: _alive(widget) and widget.isEnabled() and not widget.isHidden() and widget.click())
         elif kind == "face":  # a creator's picture was clicked: their page
             self._later(lambda: _alive(widget) and self._open_creator(widget, message.get("row")))
+        elif kind == "help_picture":
+            self._later(lambda: _alive(widget) and isinstance(widget, QTextBrowser)
+                        and self._send_picture(widget, str(message.get("src") or ""), message.get("w") or 0))
         elif kind == "table":
             self._later(lambda: _alive(widget) and self._on_table(widget, message))
         elif kind == "close":

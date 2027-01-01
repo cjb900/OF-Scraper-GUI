@@ -4,7 +4,7 @@
 
 # Versions
 
-Each patch script works with exactly one OF-Scraper version. To see which patch you have installed, click the version button at the bottom of the sidebar (**About → GUI patch**), e.g. `20270101_gui_3_20_3_v578_native8`.
+Each patch script works with exactly one OF-Scraper version. To see which patch you have installed, click the version button at the bottom of the sidebar (**About → GUI patch**), e.g. `20270101_gui_3_20_3_v579`.
 
 > [!WARNING]
 > New features go into the **3.20.3** patch. The 3.17.1, 3.18.0, 3.18.1, 3.18.2, 3.19.0 and 3.20.0 patches were the recommended ones before it and aren't updated any more: move to 3.20.3 with its patch script or **Update now**. The 3.14.7 patch (OnlyFans only) has had fixes up to v491. The 3.12.9, 3.14.3 and 3.14.5 patches have not been updated and may not work properly.

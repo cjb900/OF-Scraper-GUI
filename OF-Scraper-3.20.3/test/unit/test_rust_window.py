@@ -188,7 +188,7 @@ def test_the_desktop_entry_names_the_window_and_its_icon(host, monkeypatch, tmp_
     icon = next(x[5:] for x in text.splitlines() if x.startswith("Icon="))
     assert pathlib.Path(icon).is_file()
     assert "NoDisplay=true" in text
-    main = ROOT / "rust_gui" / "src" / "main.rs"
+    main = ROOT / "rust_native" / "src" / "main.rs"
     if main.is_file():
         assert f'APP_ID: &str = "{host.APP_ID}"' in main.read_text()
 
@@ -352,16 +352,6 @@ def test_privacy_mode_keeps_the_time_of_a_log_line(private_run):
     line = private_run.sent[0]["list"][0][1][0][1]
     assert line.startswith("16:37:46 [INFO] Fetching [Hidden for Privacy] from ")
     assert "function" not in line and "4567" not in line
-
-
-def test_key_handlers_do_not_cancel_typing():
-    # v573-v577: `(e) => e.key === "Enter" && ...` returned false for every
-    # other key, which cancels it, so nothing could be typed in a text field
-    import re
-
-    page = pathlib.Path(__file__).resolve().parents[2] / "rust_gui" / "ui" / "app.js"
-    handlers = re.findall(r"\bonkey\w+: *\([^)]*\) *=> *(.)", page.read_text(encoding="utf-8"))
-    assert handlers and set(handlers) == {"{"}
 
 
 def test_creators_pictures_are_sent_once_and_never_in_privacy_mode(monkeypatch):
@@ -587,3 +577,81 @@ def test_the_log_height_is_kept(table_bridge):
     table_bridge.bridge._keep_log_height(table_bridge.me, 240)
     assert gui_settings.load_gui_settings() == {"theme": "dark", "native_log_height": 240}
     assert table_bridge.bridge._saved_log_height(table_bridge.me) == 240
+
+
+def test_docker_keeps_the_pyqt6_window(host, monkeypatch):
+    from ofscraper.gui.utils import install_info
+
+    monkeypatch.delenv(host.ENV_FRONTEND, raising=False)
+    monkeypatch.setattr(install_info, "in_docker", lambda: False)
+    assert host.wanted()
+    monkeypatch.setattr(install_info, "in_docker", lambda: True)
+    assert not host.wanted()
+    monkeypatch.setenv(host.ENV_FRONTEND, "rust")
+    assert host.wanted()
+
+
+def test_help_pictures_are_sent_at_the_size_they_are_drawn(tmp_path):
+    pytest.importorskip("PyQt6")
+    import base64
+
+    from PyQt6.QtCore import QUrl
+    from PyQt6.QtGui import QColor, QImage
+    from PyQt6.QtWidgets import QApplication, QTextBrowser
+
+    from ofscraper.gui import rust_bridge
+
+    app = QApplication.instance() or QApplication([])
+    for name in ("a picture.png", "other.png"):
+        image = QImage(800, 400, QImage.Format.Format_RGB32)
+        image.fill(QColor(255, 0, 0))
+        assert image.save(str(tmp_path / name))
+    src = QUrl.fromLocalFile(str(tmp_path / "a picture.png")).toString()
+    viewer = QTextBrowser()
+    viewer.setHtml(f'<p><img src="{src}" width="600"></p>')
+    found = rust_bridge._pictures(viewer.toHtml())
+    assert list(found.values()) == [[800, 400]]
+    sent = []
+    me = types.SimpleNamespace(app=app, link=types.SimpleNamespace(send=sent.append))
+    send = lambda *a: rust_bridge.RustBridge._send_picture(me, viewer, *a)
+    send(next(iter(found)), 300)
+    name, width, height, data = sent[0]["faces"][0]
+    assert (name, width, height) == (next(iter(found)), 300, 150)
+    assert base64.b64decode(data)[:4] == bytes([255, 0, 0, 255])
+    # only pictures of the page shown
+    send(QUrl.fromLocalFile(str(tmp_path / "other.png")).toString(), 300)
+    assert len(sent) == 1
+
+
+def test_help_links_and_search_move_the_native_page(monkeypatch):
+    pytest.importorskip("PyQt6")
+    from PyQt6.QtWidgets import QApplication
+
+    from ofscraper.gui import rust_bridge
+    from ofscraper.gui.pages import help_page
+
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(help_page.HelpPage, "_scroll_to_name", help_page.HelpPage._scroll_to_name)
+    monkeypatch.setattr(help_page.HelpBrowser, "find", help_page.HelpBrowser.find)
+    sent = []
+    me = types.SimpleNamespace(
+        app=app, _help_jump=None, link=types.SimpleNamespace(send=sent.append),
+        describe=types.SimpleNamespace(ident=lambda w: 7),
+    )
+    rust_bridge.RustBridge._install_help_hooks(me)
+    viewer = help_page.HelpBrowser()
+    viewer.setHtml('<h2><a name="set-up"></a>Set up</h2><p>Use the <b>right</b> button.</p>')
+    page = types.SimpleNamespace(
+        viewer=viewer, _rendered=types.SimpleNamespace(anchors={"old": "set-up"}),
+        _scroll_to_anchor_manual=lambda *a: True,
+    )
+    help_page.HelpPage._scroll_to_name(page, "set-up", 12)  # only keeps its place
+    rust_bridge.RustBridge._send_jump(me)
+    help_page.HelpPage._scroll_to_name(page, "old")
+    rust_bridge.RustBridge._send_jump(me)
+    assert viewer.find("right")
+    rust_bridge.RustBridge._send_jump(me)
+    assert sent == [
+        {"e": "jump", "id": 7, "name": "set-up"},
+        {"e": "jump", "id": 7, "text": "Use the right button."},
+    ]
