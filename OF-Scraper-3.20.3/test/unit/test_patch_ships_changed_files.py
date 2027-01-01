@@ -83,15 +83,17 @@ def test_every_listed_file_exists_except_keydive():
 
 
 def test_the_patch_carries_the_built_rust_window():
-    # built by rust_gui/build.sh and not in git: only the patch has it
+    # built by rust_native/build.sh and not in git: only the patch has it
     import base64
     import io
     import zipfile
 
     text = (ROOT / "patch_ofscraper_3.20.3_gui.py").read_text(encoding="utf-8")
     data = base64.b64decode(re.search(r'^ZIP_B64 = "([^"]+)"', text, re.M).group(1))
-    name = "gui/rust_bin/ofscraper-gui-linux-x86_64"
-    assert name in _patch_files()
-    program = zipfile.ZipFile(io.BytesIO(data)).read(name)
-    assert program[:4] == b"\x7fELF"
-    assert len(program) < 20_000_000, "a debug build: run rust_gui/build.sh before rebuilding the patch"
+    archive = zipfile.ZipFile(io.BytesIO(data))
+    for name, start in (("linux-x86_64", b"\x7fELF"), ("windows-x86_64.exe", b"MZ")):
+        name = f"gui/rust_bin/ofscraper-gui-{name}"
+        assert name in _patch_files()
+        program = archive.read(name)
+        assert program.startswith(start)
+        assert len(program) < 20_000_000, "a debug build: run rust_native/build.sh before rebuilding the patch"

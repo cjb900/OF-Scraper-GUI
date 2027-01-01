@@ -159,23 +159,23 @@ def test_cancel_confirmed_after_the_run_ended_does_nothing(monkeypatch):
     tp.TablePage._on_cancel_scrape_clicked(page)
 
 
-@pytest.mark.parametrize(("system", "library", "expected"), [
-    ("Linux", True, "GUI window: the new Rust window"),
-    ("Linux", False, "libwebkit2gtk-4.1-0"),
-    ("Windows", True, "GUI window: PyQt6"),
+@pytest.mark.parametrize(("system", "machine", "expected"), [
+    ("Linux", "x86_64", "GUI window: the native Rust window"),
+    ("Windows", "AMD64", "GUI window: the native Rust window"),
+    ("Linux", "aarch64", "GUI window: PyQt6"),
+    ("Darwin", "x86_64", "GUI window: PyQt6"),
 ])
-def test_the_patch_script_says_which_window_opens(monkeypatch, system, library, expected):
+def test_the_patch_script_says_which_window_opens(monkeypatch, system, machine, expected):
     import importlib.util
 
     spec = importlib.util.spec_from_file_location("_patch", ROOT / "patch_ofscraper_3.20.3_gui.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     monkeypatch.setattr(mod.platform, "system", lambda: system)
-    monkeypatch.setattr(mod.platform, "machine", lambda: "x86_64")
-    monkeypatch.setattr(mod, "_library_loads", lambda name: library)
+    monkeypatch.setattr(mod.platform, "machine", lambda: machine)
     monkeypatch.setattr(mod.os, "confstr", lambda name: "glibc 2.39", raising=False)
     assert expected in mod._window_line()
-    if system == "Linux":
+    if system == "Linux" and machine == "x86_64":
         monkeypatch.setattr(mod.os, "confstr", lambda name: "glibc 2.36", raising=False)
         assert "needs a newer Linux" in mod._window_line()
 
