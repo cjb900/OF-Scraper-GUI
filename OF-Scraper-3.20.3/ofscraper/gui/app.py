@@ -395,7 +395,14 @@ def launch_gui(manager=None):
         _WEBENGINE_FLAGS
     ])
 
+    from ofscraper.gui import rust_bridge
+
+    in_rust_window = rust_bridge.active()
+    if in_rust_window:
+        rust_bridge.hide_windows()
     app = QApplication(sys.argv)
+    if in_rust_window:
+        rust_bridge.restore_environment()
     app.setApplicationName("OF-Scraper")
     app.setStyle("Fusion")
 
@@ -519,6 +526,9 @@ def launch_gui(manager=None):
 
         window.setWindowFlag(_Qt.WindowType.FramelessWindowHint, True)
     window.show()
+    if in_rust_window:
+        # before the channel below: the tab can then show what goes wrong
+        rust_bridge.install(app, window)
 
     # Started by the tab window: report to it, and quit when it says so
     try:

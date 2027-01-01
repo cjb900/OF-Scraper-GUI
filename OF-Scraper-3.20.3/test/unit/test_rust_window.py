@@ -1,0 +1,159 @@
+"""The Rust window (trial): it gets every control, and falls back to PyQt6."""
+
+import json
+import os
+import pathlib
+import subprocess
+import sys
+import types
+
+import pytest
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+
+_EVERY_CONTROL = r'''
+import json, os, sys
+os.environ["QT_QPA_PLATFORM"] = "offscreen"
+sys.argv = ["ofscraper", "--gui", "--site", sys.argv[1]]
+import ofscraper.utils.args.accessors.read  # noqa: F401
+from PyQt6.QtWidgets import *
+app = QApplication(["x"])
+from ofscraper.gui.signals import ensure_app_signals
+ensure_app_signals()
+from ofscraper.gui.main_window import MainWindow
+from ofscraper.gui.rust_bridge import Describer
+MainWindow._maybe_run_startup_dialogs = MainWindow._maybe_check_for_updates = lambda self: None
+window = MainWindow()
+window.show()
+KINDS = (QAbstractButton, QLineEdit, QComboBox, QAbstractSpinBox, QTextEdit, QPlainTextEdit, QListWidget,
+         QTableWidget, QSlider, QProgressBar)
+PARTS = (QAbstractSpinBox, QComboBox, QTabBar, QAbstractItemView, QLineEdit, QCalendarWidget, QScrollBar)
+describe = Describer()
+counts, missing = {}, []
+
+def shown(control, root):
+    w = control
+    while w is not None and w is not root:
+        parent = w.parentWidget()
+        if w.isHidden() or isinstance(parent, PARTS):
+            return False
+        if isinstance(parent, QStackedWidget) and parent.indexOf(w) >= 0 and parent.currentWidget() is not w:
+            return False
+        w = parent
+    return True
+
+def check(name, root):
+    describe.begin()
+    json.dumps(describe.widget(root))
+    got = set(map(id, describe.widgets.values()))
+    wanted = [c for c in root.findChildren(QWidget) if isinstance(c, KINDS) and shown(c, root)]
+    counts[name] = len(wanted)
+    missing.extend(f"{name}: {type(c).__name__}" for c in wanted if id(c) not in got)
+
+window.stack.setCurrentWidget(window.scraper_stack)
+for name in ("action_page", "model_page", "area_page", "url_input_page"):
+    page = getattr(window, name)
+    window.scraper_stack.setCurrentWidget(page)
+    check(name, page)
+window.scraper_stack.setCurrentWidget(window.table_page)
+check("filters", window.table_page.sidebar)
+for name, page in window._pages.items():
+    if name == "scraper":
+        continue
+    window.stack.setCurrentWidget(page)
+    tabs = page.findChildren(QTabWidget)
+    for i in range(tabs[0].count() if tabs else 1):
+        if tabs:
+            tabs[0].setCurrentIndex(i)
+        check(f"{name} {tabs[0].tabText(i) if tabs else ''}".strip(), page)
+print("RESULT" + json.dumps({"counts": counts, "missing": missing}))
+sys.stdout.flush()
+os._exit(0)
+'''
+
+
+@pytest.mark.parametrize("site", ["onlyfans", "fansly"])
+def test_every_control_of_every_page_is_described(tmp_path, site):
+    script = tmp_path / "every_control.py"
+    script.write_text(_EVERY_CONTROL)
+    env = {**os.environ, "HOME": str(tmp_path), "XDG_CONFIG_HOME": str(tmp_path / ".config"),
+           "USERPROFILE": str(tmp_path), "PYTHONPATH": str(ROOT)}
+    done = subprocess.run([sys.executable, "-P", str(script), site], env=env, cwd=tmp_path,
+                          capture_output=True, text=True, timeout=120)
+    line = next((x for x in done.stdout.splitlines() if x.startswith("RESULT")), None)
+    assert line, done.stdout[-1500:] + done.stderr[-1500:]
+    result = json.loads(line[len("RESULT"):])
+    assert result["missing"] == []
+    assert sum(result["counts"].values()) > 350
+    assert ("config CDM" in result["counts"]) is (site == "onlyfans")
+
+
+@pytest.fixture
+def host():
+    pytest.importorskip("PyQt6")
+    from ofscraper.gui import rust_host
+
+    return rust_host
+
+
+def test_qt_can_be_chosen(host, monkeypatch):
+    monkeypatch.setenv(host.ENV_FRONTEND, "qt")
+    monkeypatch.setattr(host.subprocess, "Popen", lambda *a, **k: pytest.fail("started the Rust window"))
+    assert host.run() is False
+
+
+def test_no_program_for_this_system_uses_qt(host, monkeypatch):
+    monkeypatch.delenv(host.ENV_FRONTEND, raising=False)
+    monkeypatch.setattr(host, "binary", lambda: None)
+    assert host.run() is False
+
+
+@pytest.mark.parametrize(("code", "handled"), [(97, False), (127, False), (0, True), (1, True)])
+def test_a_window_that_cannot_open_uses_qt(host, monkeypatch, tmp_path, code, handled):
+    program = tmp_path / "window"
+    program.write_text("x")
+    seen = {}
+
+    def popen(command, env):
+        seen.update(json.loads(env[host.ENV_PLAN]))
+        return types.SimpleNamespace(wait=lambda: code, terminate=lambda: None)
+
+    monkeypatch.delenv(host.ENV_FRONTEND, raising=False)
+    monkeypatch.setattr(host, "binary", lambda: program)
+    monkeypatch.setattr(host.subprocess, "Popen", popen)
+    monkeypatch.setattr(host.signal, "signal", lambda *a: None)
+    monkeypatch.setattr("ofscraper.utils.args.accessors.read.retriveArgs",
+                        lambda: types.SimpleNamespace(site="fansly", config=None))
+    monkeypatch.setattr(sys, "argv", ["ofscraper", "--gui", "--site", "fansly", "-u", "someone"])
+    assert host.run() is handled
+    # the command line's options go to the site that starts, and only there
+    assert [s["site"] for s in seen["start"]] == ["fansly"]
+    assert seen["start"][0]["command"][-2:] == ["-u", "someone"]
+    assert all("someone" not in s["command"] for s in seen["sites"])
+    assert all(s["env"]["OFSC_GUI_CHILD"] == "1" and s["env"]["OFSC_GUI_EMBED"] == "0" for s in seen["sites"])
+
+
+def test_the_hidden_platform_is_not_passed_on(monkeypatch):
+    pytest.importorskip("PyQt6")
+    from ofscraper.gui import rust_bridge
+
+    monkeypatch.setenv("QT_QPA_PLATFORM", "xcb")
+    rust_bridge.hide_windows()
+    assert os.environ["QT_QPA_PLATFORM"] == "offscreen"
+    rust_bridge.restore_environment()
+    assert os.environ["QT_QPA_PLATFORM"] == "xcb"
+
+
+def test_cancel_confirmed_after_the_run_ended_does_nothing(monkeypatch):
+    pytest.importorskip("PyQt6")
+    from ofscraper.gui.pages import table_page as tp
+
+    page = types.SimpleNamespace(_scrape_active=True, _cancelling=False,
+                                 _enter_cancelling_ui=lambda: pytest.fail("stuck on Cancelling…"))
+
+    def question(*args):
+        page._scrape_active = False  # it finishes while the question is open
+        return tp.QMessageBox.StandardButton.Yes
+
+    monkeypatch.setattr(tp.QMessageBox, "question", question)
+    tp.TablePage._on_cancel_scrape_clicked(page)

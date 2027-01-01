@@ -2130,6 +2130,9 @@ class TablePage(QWidget):
         )
         if reply != QMessageBox.StandardButton.Yes:
             return
+        if not self._scrape_active:
+            # it ended while the question was open: nothing would end "Cancelling…"
+            return
         self._enter_cancelling_ui()
         try:
             app_signals.cancel_scrape_requested.emit()

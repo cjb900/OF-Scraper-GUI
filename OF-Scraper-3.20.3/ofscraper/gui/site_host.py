@@ -151,6 +151,10 @@ def _host_breadcrumb(stage: str, detail: str = "") -> None:
 
 def run_site_host(manager=None) -> None:
     """Entry point for ``ofscraper --gui`` (outside a child process)."""
+    from ofscraper.gui import rust_host
+
+    if rust_host.run(manager):
+        return
     prefer_x11()
     set_windows_app_id()
 
