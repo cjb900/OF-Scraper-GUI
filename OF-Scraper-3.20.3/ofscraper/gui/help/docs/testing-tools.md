@@ -38,9 +38,11 @@ The button then shows **Test control: on**, and **connected** while a client is 
 
 Each tool takes an optional `site` (`onlyfans` or `fansly`). Without it, the call goes to the tab that is showing.
 
-**Keeping it out of screenshots** (since v530). Pictures taken with test control's `screenshot` never show the Test control buttons. For pictures you take yourself (for example for the docs), tick **Hide the Test control buttons** in the panel: both buttons disappear and test control keeps working. **Ctrl+Alt+T** in either tab opens the panel again.
+**Keeping it out of screenshots** (since v530). Pictures taken with test control's `screenshot` never show the Test control buttons. For pictures you take yourself (for example for the docs), tick **Hide the Test control buttons** in the panel: both buttons disappear and test control keeps working. **Ctrl+Alt+D** in either tab opens the panel again (Ctrl+Alt+T before v575).
 
 **Before v529** (or when each site opens in its own window, on macOS or Wayland without XWayland), each site has its own server: OnlyFans on **8765**, Fansly on **8766**, turned on from that site's sidebar button. If you added those to Claude Code before, remove them (`claude mcp remove ofscraper-gui-onlyfans`, `claude mcp remove ofscraper-gui-fansly`) and add `ofscraper-gui` instead.
+
+**In the new (Rust) window** (since v575). Each site has its own server, as above: OnlyFans on **8765**, Fansly on **8766**, turned on from that site's **Test control** button at the bottom of the sidebar (or **Ctrl+Alt+D**). Add `ofscraper-gui-onlyfans` and `ofscraper-gui-fansly` to Claude Code with the command in each panel. `list_tabs`, `switch_tab` and `start_site` aren't there. `screenshot` shows the Rust window, switching to that site's tab first, with any dialog over the page.
 
 ### What a client can and can't do
 

@@ -41,6 +41,7 @@ h1, h2, h3 { margin: 0; font-weight: 650; letter-spacing: -.01em; }
 #nav .page[aria-current="page"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 #nav .tools { margin-top: auto; padding-top: 14px; display: grid; gap: 2px; }
 #nav .tools button { width: 100%; text-align: left; background: none; border: 0; padding: 6px 12px; color: var(--faint); font-size: 12.5px; }
+.picture .developer, .picture #toasts { display: none; }
 #nav .tools button:hover { color: var(--text); background: var(--raised); }
 #main { flex: 1; min-width: 0; overflow: auto; padding: 24px 28px; outline: none; }
 #main.fill { overflow: hidden; display: flex; flex-direction: column; }

@@ -30,7 +30,7 @@ def install(window, nav_layout, style_button) -> None:
 
     button = QPushButton()
     style_button(button)
-    button.setToolTip("Developer tools: test control (MCP) for this window (Ctrl+Alt+T)")
+    button.setToolTip("Developer tools: test control (MCP) for this window (Ctrl+Alt+D)")
     nav_layout.addWidget(button)
     # test control's own screenshots leave it out (tools.screenshot)
     window._ofs_devtools_button = button
@@ -63,7 +63,7 @@ def install(window, nav_layout, style_button) -> None:
     # the way back to the panel while the button is hidden
     from PyQt6.QtGui import QKeySequence, QShortcut
 
-    shortcut = QShortcut(QKeySequence("Ctrl+Alt+T"), window)
+    shortcut = QShortcut(QKeySequence("Ctrl+Alt+D"), window)
     shortcut.setContext(Qt.ShortcutContext.ApplicationShortcut)
     shortcut.activated.connect(open_panel)
     window._ofs_devtools_shortcut = shortcut

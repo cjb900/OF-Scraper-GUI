@@ -27,6 +27,10 @@ const PLAN_ENV: &str = "OFSC_GUI_HOST_PLAN";
 const ADDRESS_ENV: &str = "OFSC_GUI_RUST";
 /// "The window never opened": Python then uses the PyQt6 one.
 const NOT_STARTED: i32 = 97;
+/// Names the window for the desktop; rust_host.py writes the matching desktop
+/// entry, where Wayland desktops get the icon from.
+#[cfg(target_os = "linux")]
+const APP_ID: &str = "io.github.cjb900.ofscraper-gui";
 /// How long the sites get to stop their scrapes before they are ended.
 const QUIT_WAIT: Duration = Duration::from_secs(30);
 /// Whether the window was created.
@@ -234,10 +238,24 @@ fn serve(app: AppHandle, core: Core, stream: TcpStream) {
                     to_view(&app, &site, json!({ "e": "notify", "p": { "title": "", "message": text } }));
                 }
             }
+            Some("copy") => copy(&app, message["text"].as_str().unwrap_or("").to_string()),
             _ => to_view(&app, &site, message),
         }
     }
 }
+
+/// Text a page's button copied: the hidden GUI has no clipboard of its own.
+#[cfg(target_os = "linux")]
+fn copy(app: &AppHandle, text: String) {
+    let _ = app.run_on_main_thread(move || {
+        let clipboard = gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD);
+        clipboard.set_text(&text);
+        clipboard.store();
+    });
+}
+
+#[cfg(not(target_os = "linux"))]
+fn copy(_app: &AppHandle, _text: String) {}
 
 fn write_link(core: &Core, site: &str, message: &Value) -> Result<(), String> {
     // a copy of the socket, so a slow write never holds the lock
@@ -372,6 +390,42 @@ fn send(core: State<'_, Core>, site: String, message: Value) -> Result<(), Strin
     write_link(core.inner(), &site, &message)
 }
 
+/// Test control's screenshot (testing installs): the window as drawn, sent to
+/// the site that asked. The view calls this once it shows that site.
+#[tauri::command]
+fn picture(window: tauri::WebviewWindow, core: State<'_, Core>, site: String, number: Value) -> Result<(), String> {
+    let core = core.inner().clone();
+    let answer = move |result: Result<Vec<u8>, String>| {
+        let message = match result {
+            Ok(png) => json!({ "c": "picture", "n": number,
+                "png": base64::engine::general_purpose::STANDARD.encode(png) }),
+            Err(e) => json!({ "c": "picture", "n": number, "error": e }),
+        };
+        std::thread::spawn(move || write_link(&core, &site, &message));
+    };
+    #[cfg(target_os = "linux")]
+    return window
+        .with_webview(move |view| {
+            use webkit2gtk::{SnapshotOptions, SnapshotRegion, WebViewExt};
+            let done = move |result: Result<cairo::Surface, gtk::glib::Error>| {
+                let mut png = Vec::new();
+                answer(match result {
+                    Ok(s) => s.write_to_png(&mut png).map(|_| png).map_err(|e| e.to_string()),
+                    Err(e) => Err(e.to_string()),
+                });
+            };
+            let none = None::<&gtk::gio::Cancellable>;
+            view.inner().snapshot(SnapshotRegion::Visible, SnapshotOptions::NONE, none, done);
+        })
+        .map_err(|e| e.to_string());
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = window;
+        answer(Err("pictures aren't available on this system yet".into()));
+        Ok(())
+    }
+}
+
 fn run() -> Result<(), String> {
     let plan = std::env::var(PLAN_ENV)
         .map_err(|_| "This program is started by: ofscraper --gui".to_string())?;
@@ -386,10 +440,12 @@ fn run() -> Result<(), String> {
         closing: AtomicBool::new(false),
     });
     let for_window = core.clone();
+    #[cfg(target_os = "linux")]
+    gtk::glib::set_prgname(Some(APP_ID));
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(core.clone())
-        .invoke_handler(tauri::generate_handler![ready, start_site, send])
+        .invoke_handler(tauri::generate_handler![ready, start_site, send, picture])
         .setup(move |app| {
             WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
                 .title("OF-Scraper")

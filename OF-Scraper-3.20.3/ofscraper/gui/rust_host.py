@@ -79,6 +79,28 @@ def build_plan(args, argv) -> dict:
             "prefix": site_context.CHANNEL_PREFIX}
 
 
+# the Rust window's app id (APP_ID in main.rs)
+APP_ID = "io.github.cjb900.ofscraper-gui"
+
+
+def _write_desktop_entry() -> None:
+    """Wayland desktops take a window's icon from the desktop entry named after
+    its app id. This one isn't shown in the applications menu."""
+    if not sys.platform.startswith("linux"):
+        return
+    icon = pathlib.Path(__file__).parent / "assets" / "icon.png"
+    text = ("[Desktop Entry]\nType=Application\nName=OF-Scraper\nExec=ofscraper --gui\n"
+            f"Icon={icon}\nStartupWMClass={APP_ID}\nNoDisplay=true\n")
+    home = os.environ.get("XDG_DATA_HOME") or pathlib.Path.home() / ".local" / "share"
+    path = pathlib.Path(home) / "applications" / f"{APP_ID}.desktop"
+    try:
+        if not path.is_file() or path.read_text(encoding="utf-8") != text:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+    except (OSError, ValueError) as e:
+        log.debug(f"[GUI] the window's desktop entry couldn't be written: {e}")
+
+
 def _make_runnable(path: pathlib.Path) -> None:
     """Files unpacked by the patch script don't keep their executable bit."""
     if os.name != "nt" and not os.access(path, os.X_OK):
@@ -97,6 +119,7 @@ def run(manager=None) -> bool:
 
     try:
         _make_runnable(program)
+        _write_desktop_entry()
         env = dict(os.environ)
         env[ENV_PLAN] = json.dumps(build_plan(read_args.retriveArgs(), sys.argv[1:]))
         process = subprocess.Popen([str(program)], env=env)

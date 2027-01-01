@@ -483,7 +483,7 @@ def _define_classes():
                 self.busy = False
                 self.host.update_tab(self)
             elif kind == "devtools_panel":
-                # a site's Test control button or Ctrl+Alt+T: the window's panel
+                # a site's Test control button or Ctrl+Alt+D: the window's panel
                 opener = getattr(self.host, "_ofs_open_test_panel", None)
                 if opener is not None:
                     QTimer.singleShot(0, opener)

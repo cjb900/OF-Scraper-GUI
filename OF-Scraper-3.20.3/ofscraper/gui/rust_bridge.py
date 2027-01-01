@@ -519,6 +519,7 @@ class RustBridge(QObject):
         self._install_signals()
         self._install_table_hooks()
         self._install_file_dialogs()
+        self._install_clipboard()
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._tick)
         self._timer.start(TICK_MS)
@@ -723,6 +724,8 @@ class RustBridge(QObject):
             "nav": [[k, _plain(b.text())] for k, b in w._nav_buttons.items()],
             "tools": [n for n in map(d.widget, (w._theme_btn, w._verbose_btn, w._privacy_btn, w._ver_label)) if n],
             "status": w.status_bar.currentMessage(),
+            # testing installs: the Test control button
+            "developer": d.widget(w._ofs_devtools_button) if hasattr(w, "_ofs_devtools_button") else None,
         }
 
     def _tick(self):
@@ -764,6 +767,17 @@ class RustBridge(QObject):
             if waiting is not None:
                 waiting["paths"] = message.get("paths") or []
                 waiting["loop"].quit()
+            return
+        if kind == "picture":
+            waiting = self._picks.get(message.get("n"))
+            if waiting is not None:
+                waiting.update(png=message.get("png"), error=message.get("error"))
+                waiting["loop"].quit()
+            return
+        if kind == "developer":  # Ctrl+Alt+D
+            shortcut = getattr(self.window, "_ofs_devtools_shortcut", None)
+            if shortcut is not None and self.app.activeModalWidget() is None:
+                self._later(shortcut.activated.emit)
             return
         if kind == "shown":
             from ofscraper.gui.site_host import _remember_site
@@ -829,6 +843,35 @@ class RustBridge(QObject):
                         "start": str(start or ""), "filters": str(filters or "")})
         loop.exec()
         return waiting["paths"]
+
+    def picture(self, timeout_ms=10000) -> bytes:
+        """The Rust window as drawn, as a PNG (test control's screenshot)."""
+        import base64
+
+        self._tick()  # the page as it is now goes ahead of the request
+        number = len(self._picks) + 1
+        loop = QEventLoop()
+        self._picks[number] = waiting = {"loop": loop, "paths": [], "png": None,
+                                         "error": "the window didn't answer (is it minimised?)"}
+        self.link.send({"e": "picture", "n": number})
+        QTimer.singleShot(timeout_ms, loop.quit)
+        loop.exec()
+        png = waiting.pop("png")
+        if not png:
+            raise RuntimeError(waiting["error"])
+        return base64.b64decode(png)
+
+    def _install_clipboard(self):
+        """What a Copy button puts on the hidden GUI's clipboard goes to the real
+        one. Not through dataChanged: that signal crashes with the hidden platform."""
+        from PyQt6.QtGui import QClipboard
+
+        link = self.link
+
+        def set_text(_clipboard, text, *a, **k):
+            link.send({"e": "copy", "text": str(text or "")})
+
+        QClipboard.setText = set_text
 
     def _install_file_dialogs(self):
         from PyQt6.QtCore import QUrl

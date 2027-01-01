@@ -317,7 +317,8 @@ function paint() {
   draw($("nav"), on ? [
     ...frame.nav.map(([id, text]) => el("button", { class: "page", "data-key": id, "aria-current": id === frame.page ? "page" : null,
       onclick: () => send({ c: "nav", page: id }) }, text)),
-    el("div", { class: "tools", "data-key": "tools" }, frame.tools.map(node))] : []);
+    el("div", { class: "tools", "data-key": "tools" }, frame.tools.map(node),
+      frame.developer ? el("div", { class: "developer", "data-key": "developer" }, node(frame.developer)) : null)] : []);
   const place = `${s.id}/${on ? `${frame.page}/${frame.step}` : s.state}`;
   const content = on ? (run ? runPage(s, body) : node(body) || el("div", { class: "missing" }, "This page is empty.")) : startPage(s);
   draw(main, el("div", { "data-key": place, class: run ? "run" : "" }, content));
@@ -361,6 +362,20 @@ function show(id) {
   if (s.state === "on") send({ c: "shown" });
   if (s.state === "stopped" && s.code === null) startSite(s);
 }
+// test control asked for a picture: that site's tab, without the Test control button
+async function picture(site, number) {
+  if (current !== site) show(site);
+  document.body.classList.add("picture");
+  const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+  await Promise.race([new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))), pause(400)]);
+  await pause(60);
+  await invoke("picture", { site, number }).catch((e) => send({ c: "picture", n: number, error: String(e) }, site));
+  await pause(400);
+  document.body.classList.remove("picture");
+}
+document.addEventListener("keydown", (e) => {
+  if (e.ctrlKey && e.altKey && e.code === "KeyD") { e.preventDefault(); send({ c: "developer" }); }
+});
 function startSite(s) {
   Object.assign(s, newSite(s.id, s.label), { state: "starting" });
   invoke("start_site", { site: s.id }).catch((e) => { s.state = "stopped"; s.code = String(e); paint(); });
@@ -400,6 +415,7 @@ function onSite({ site, m }) {
       break;
     case "view": Object.assign(s.view, m); s.state = "on"; break;
     case "busy": case "idle": s.busy = m.e === "busy"; break;
+    case "picture": picture(site, m.n); return;
     case "notify": toast(`${s.label}: ${m.p?.title || ""}`.replace(/: $/, ""), m.p?.message || ""); return;
     case "rows": s.rows = m.reset ? m.rows : s.rows.concat(m.rows); if (site === current) drawRows(); return;
     case "cells": for (const [r, c, v] of m.cells) if (s.rows[r]) s.rows[r][c] = v; if (site === current) drawRows(); return;

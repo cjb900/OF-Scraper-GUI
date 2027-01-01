@@ -464,6 +464,9 @@ class GuiTools:
                 "Screenshots are turned off. A screenshot leaves the computer with whatever "
                 "the window shows; turn them on in the Developer panel to use this."
             )
+        rust = getattr(QApplication.instance(), "_ofs_rust_bridge", None)
+        if rust is not None:
+            return self._rust_screenshot(rust, max_width)
         target = None
         if window:
             for w in self._windows():
@@ -479,7 +482,10 @@ class GuiTools:
         reason = self._secret_on_screen(target)
         if reason:
             raise ToolError(f"No screenshot: {reason}. Use list_controls or read instead.")
-        pixmap = _grab_without_devtools(target, self.window)
+        return self._png(_grab_without_devtools(target, self.window), _window_title(target), max_width)
+
+    @staticmethod
+    def _png(pixmap, title, max_width):
         if pixmap.width() > max_width:
             pixmap = pixmap.scaledToWidth(int(max_width), Qt.TransformationMode.SmoothTransformation)
         data = QByteArray()
@@ -489,9 +495,24 @@ class GuiTools:
         buf.close()
         return {
             "image": base64.b64encode(bytes(data)).decode("ascii"),
-            "title": _window_title(target),
+            "title": title,
             "size": f"{pixmap.width()}x{pixmap.height()}",
         }
+
+    def _rust_screenshot(self, rust, max_width):
+        """The Rust window: its tabs, this site's page and any dialog over it."""
+        from PyQt6.QtGui import QPixmap
+
+        for shown in (self.window, *self._windows()):
+            reason = self._secret_on_screen(shown)
+            if reason:
+                raise ToolError(f"No screenshot: {reason}. Use list_controls or read instead.")
+        pixmap = QPixmap()
+        try:
+            pixmap.loadFromData(rust.picture(), "PNG")
+        except RuntimeError as e:
+            raise ToolError(f"No screenshot: {e}") from None
+        return self._png(pixmap, "OF-Scraper", max_width)
 
     def _secret_on_screen(self, top):
         """Why a screenshot of this window would show a secret, or ""."""

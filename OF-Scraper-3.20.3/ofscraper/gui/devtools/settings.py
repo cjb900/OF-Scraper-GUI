@@ -24,7 +24,7 @@ DEFAULTS = {
     "account_actions": False,
     "token": "",
     # leave the Test control buttons out of the window (screenshots for the
-    # docs); Ctrl+Alt+T opens the panel
+    # docs); Ctrl+Alt+D opens the panel
     "hide_button": False,
 }
 

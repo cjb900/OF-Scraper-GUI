@@ -28,5 +28,6 @@ To run it, a computer needs the WebKitGTK library (`libwebkit2gtk-4.1-0`).
 - Windows, macOS, ARM and Docker builds.
 - The browser-window login (a web page inside the PyQt6 window). Log in with `OFSC_GUI_FRONTEND=qt`.
 - In the results table: sorting, filtering by a cell, the right-click and column menus, and adding single rows to the cart.
-- Creator pictures, notices outside the window, copying to the clipboard from a button, and test control.
+- Creator pictures and notices outside the window.
+- One test control server for both tabs: each site has its own (8765 and 8766).
 - Pages other than the scrape and Configuration are shown as described, without a design of their own.

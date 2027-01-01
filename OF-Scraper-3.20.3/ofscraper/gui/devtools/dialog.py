@@ -71,7 +71,7 @@ class DeveloperDialog(QDialog):
         self.account.setChecked(bool(values["account_actions"]))
         form.addRow(self.account)
 
-        self.hide_button = QCheckBox("Hide the Test control buttons (Ctrl+Alt+T opens this panel)")
+        self.hide_button = QCheckBox("Hide the Test control buttons (Ctrl+Alt+D opens this panel)")
         self.hide_button.setChecked(bool(values.get("hide_button")))
         self.hide_button.setToolTip(
             "For screenshots: test control keeps working, but its buttons aren't shown in "

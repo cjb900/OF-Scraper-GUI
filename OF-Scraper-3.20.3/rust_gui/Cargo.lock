@@ -1965,14 +1965,17 @@ name = "ofscraper-gui"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "cairo-rs",
  "ctrlc",
  "getrandom 0.3.4",
+ "gtk",
  "open",
  "serde",
  "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
+ "webkit2gtk",
 ]
 
 [[package]]

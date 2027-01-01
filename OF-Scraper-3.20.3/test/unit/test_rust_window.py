@@ -174,3 +174,85 @@ def test_the_patch_script_says_which_window_opens(monkeypatch, system, library, 
     monkeypatch.setattr(mod.platform, "machine", lambda: "x86_64")
     monkeypatch.setattr(mod, "_library_loads", lambda name: library)
     assert expected in mod._window_line()
+
+
+def test_the_desktop_entry_names_the_window_and_its_icon(host, monkeypatch, tmp_path):
+    monkeypatch.setattr(host.sys, "platform", "linux")
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    host._write_desktop_entry()
+    text = (tmp_path / "applications" / f"{host.APP_ID}.desktop").read_text()
+    icon = next(x[5:] for x in text.splitlines() if x.startswith("Icon="))
+    assert pathlib.Path(icon).is_file()
+    assert "NoDisplay=true" in text
+    main = ROOT / "rust_gui" / "src" / "main.rs"
+    if main.is_file():
+        assert f'APP_ID: &str = "{host.APP_ID}"' in main.read_text()
+
+
+@pytest.fixture
+def tools(monkeypatch):
+    pytest.importorskip("PyQt6")
+    from PyQt6.QtCore import QBuffer
+    from PyQt6.QtGui import QPixmap
+    from PyQt6.QtWidgets import QApplication, QWidget
+
+    app = QApplication.instance() or QApplication(["x"])
+    from ofscraper.gui.devtools.tools import GuiTools
+
+    pixmap = QPixmap(2000, 1000)
+    pixmap.fill()
+    buffer = QBuffer()
+    buffer.open(QBuffer.OpenModeFlag.WriteOnly)
+    pixmap.save(buffer, "PNG")
+    asked = []
+
+    def picture():
+        asked.append(1)
+        return bytes(buffer.data())
+
+    monkeypatch.setattr(app, "_ofs_rust_bridge", types.SimpleNamespace(picture=picture), raising=False)
+    window = QWidget()
+    settings = {"screenshots": True}
+    made = GuiTools(window, lambda: settings)
+    made.for_test = types.SimpleNamespace(window=window, asked=asked, settings=settings)
+    yield made
+    window.deleteLater()
+
+
+def test_a_screenshot_is_of_the_rust_window(tools):
+    assert tools.screenshot(max_width=800)["size"] == "800x400"
+
+
+def test_no_rust_screenshot_when_off_or_with_a_secret_behind_a_dialog(tools, monkeypatch):
+    from ofscraper.gui.devtools.tools import ToolError
+
+    tools.for_test.settings["screenshots"] = False
+    with pytest.raises(ToolError, match="turned off"):
+        tools.screenshot()
+    tools.for_test.settings["screenshots"] = True
+    # the page behind a dialog is in the picture too
+    monkeypatch.setattr(tools, "_secret_on_screen",
+                        lambda top: "the Authentication page is open" if top is tools.for_test.window else "")
+    with pytest.raises(ToolError, match="Authentication"):
+        tools.screenshot()
+    assert tools.for_test.asked == []
+
+
+def test_copying_reaches_the_rust_window(tmp_path):
+    # its own process: QClipboard is changed for the whole process
+    script = tmp_path / "copy.py"
+    script.write_text("""
+import types
+from PyQt6.QtWidgets import QApplication
+app = QApplication(["x", "-platform", "offscreen"])
+from ofscraper.gui.rust_bridge import RustBridge
+sent = []
+RustBridge._install_clipboard(types.SimpleNamespace(app=app, link=types.SimpleNamespace(send=sent.append)))
+for text in ("one", "two"):
+    app.clipboard().setText(text)
+print(sent)
+""")
+    done = subprocess.run([sys.executable, "-P", str(script)], capture_output=True, text=True, timeout=60,
+                          env={**os.environ, "HOME": str(tmp_path), "PYTHONPATH": str(ROOT)}, cwd=tmp_path)
+    assert done.returncode == 0, done.stderr[-800:]
+    assert "{'e': 'copy', 'text': 'one'}, {'e': 'copy', 'text': 'two'}" in done.stdout

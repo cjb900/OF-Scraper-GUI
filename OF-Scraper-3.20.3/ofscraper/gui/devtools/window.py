@@ -589,9 +589,9 @@ def install(host) -> WindowTestControl | None:
 
     host._ofs_open_test_panel = open_panel
     button.clicked.connect(open_panel)
-    # the way back while the button is hidden (a site's own Ctrl+Alt+T asks
+    # the way back while the button is hidden (a site's own Ctrl+Alt+D asks
     # the window too: keys go to the site showing in the tab)
-    shortcut = QShortcut(QKeySequence("Ctrl+Alt+T"), host)
+    shortcut = QShortcut(QKeySequence("Ctrl+Alt+D"), host)
     shortcut.setContext(Qt.ShortcutContext.ApplicationShortcut)
     shortcut.activated.connect(open_panel)
     host._ofs_test_shortcut = shortcut
