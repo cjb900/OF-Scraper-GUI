@@ -18,6 +18,8 @@ def patch_mod(monkeypatch):
     spec = importlib.util.spec_from_file_location("_patch_script_under_test", _SCRIPT)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
+    # never look for (or close) this machine's own GUI
+    monkeypatch.setattr(mod, "_gui_processes", dict)
     return mod
 
 

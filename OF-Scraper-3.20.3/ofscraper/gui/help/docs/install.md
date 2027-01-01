@@ -79,6 +79,8 @@ Download the patch script for your OF-Scraper version from the repository root a
 
 **Updating:** to move to a newer GUI patch, download the new script and run it again. It replaces the patched files and makes a fresh backup first. With the 3.17.1 and later patches you can also update from inside the GUI ([see below](#updating-from-the-gui-update-now)).
 
+**If the GUI is open:** the script (3.20.3 patch, from v573) says so before it changes anything and offers to close it for you, to check again once you closed it, or to exit. It closes the GUI the normal way, so a running scrape is stopped first; only if the GUI is still open after 45 seconds does it offer to force it. `-y` doesn't skip this question. A GUI in Docker and command-line scrapes aren't checked.
+
 ```bash
 # Basic usage — auto-detect and patch (replace version number as needed)
 python patch_ofscraper_3.20.3_gui.py
