@@ -76,6 +76,22 @@ def test_every_listed_file_exists_except_keydive():
     # gui/scripts/drm_keydive.py is added to the source tree before a rebuild
     missing = [
         f for f in _patch_files()
-        if f != "gui/scripts/drm_keydive.py" and not (ROOT / "ofscraper" / f).is_file()
+        if f != "gui/scripts/drm_keydive.py" and not f.startswith("gui/rust_bin/")
+        and not (ROOT / "ofscraper" / f).is_file()
     ]
     assert missing == []
+
+
+def test_the_patch_carries_the_built_rust_window():
+    # built by rust_gui/build.sh and not in git: only the patch has it
+    import base64
+    import io
+    import zipfile
+
+    text = (ROOT / "patch_ofscraper_3.20.3_gui.py").read_text(encoding="utf-8")
+    data = base64.b64decode(re.search(r'^ZIP_B64 = "([^"]+)"', text, re.M).group(1))
+    name = "gui/rust_bin/ofscraper-gui-linux-x86_64"
+    assert name in _patch_files()
+    program = zipfile.ZipFile(io.BytesIO(data)).read(name)
+    assert program[:4] == b"\x7fELF"
+    assert len(program) < 20_000_000, "a debug build: run rust_gui/build.sh before rebuilding the patch"

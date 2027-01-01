@@ -108,7 +108,7 @@ def test_no_program_for_this_system_uses_qt(host, monkeypatch):
     assert host.run() is False
 
 
-@pytest.mark.parametrize(("code", "handled"), [(97, False), (127, False), (0, True), (1, True)])
+@pytest.mark.parametrize(("code", "handled"), [(97, False), (127, False), (1, False), (0, True), (-15, True)])
 def test_a_window_that_cannot_open_uses_qt(host, monkeypatch, tmp_path, code, handled):
     program = tmp_path / "window"
     program.write_text("x")
@@ -173,7 +173,11 @@ def test_the_patch_script_says_which_window_opens(monkeypatch, system, library, 
     monkeypatch.setattr(mod.platform, "system", lambda: system)
     monkeypatch.setattr(mod.platform, "machine", lambda: "x86_64")
     monkeypatch.setattr(mod, "_library_loads", lambda name: library)
+    monkeypatch.setattr(mod.os, "confstr", lambda name: "glibc 2.39", raising=False)
     assert expected in mod._window_line()
+    if system == "Linux":
+        monkeypatch.setattr(mod.os, "confstr", lambda name: "glibc 2.36", raising=False)
+        assert "needs a newer Linux" in mod._window_line()
 
 
 def test_the_desktop_entry_names_the_window_and_its_icon(host, monkeypatch, tmp_path):

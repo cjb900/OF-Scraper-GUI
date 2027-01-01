@@ -140,8 +140,9 @@ def run(manager=None) -> bool:
             break
         except KeyboardInterrupt:  # Ctrl+C reaches the window too; let it finish
             continue
-    # 127: a system library it needs isn't there (Linux)
-    if code in (NOT_STARTED, 127):
+    # Linux, before the program itself runs: 127, a system library isn't there;
+    # 1, the system is older than the one it was built on (glibc)
+    if code in (NOT_STARTED, 127, 1):
         log.warning("[GUI] the Rust window couldn't open; using the PyQt6 one")
         return False
     return True
