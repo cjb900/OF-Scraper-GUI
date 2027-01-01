@@ -841,6 +841,8 @@ impl eframe::App for App {
         });
         self.dialogs(&ctx, &mut out, p);
         self.overlays(&ctx, p);
+        // a value typed just before a click (Save) goes ahead of the click
+        out.sort_by_key(|m| m["c"] != "set");
         for message in out {
             self.send(at, message);
         }

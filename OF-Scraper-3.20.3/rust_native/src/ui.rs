@@ -38,6 +38,8 @@ pub fn list<'a>(v: &'a Value, key: &str) -> &'a [Value] {
 pub struct Edit {
     text: String,
     unsent: Option<Instant>,
+    /// Typed in since it got the keyboard, whether or not that was sent.
+    touched: bool,
     keep: Instant,
 }
 
@@ -523,14 +525,16 @@ impl Draw<'_> {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 for (sign, by) in [("−", -1.0), ("+", 1.0)] {
                     if ui.add(egui::Button::new(sign).min_size(vec2(28.0, 32.0)).corner_radius(CornerRadius::same(7))).clicked() {
-                        next = Some(next.unwrap_or(value) + by * num(n, "step").max(0.01));
+                        // from the number in the box, which may not have come back yet
+                        let shown = typed.text.trim().replace(',', ".").parse().unwrap_or(value);
+                        self.mem.edits.remove(&(n["id"].as_u64().unwrap_or(0), 0, 0));
+                        next = Some(next.unwrap_or(shown) + by * num(n, "step").max(0.01));
                     }
                 }
             });
             if let Some(x) = next.filter(|x| x.is_finite()) {
                 let x = x.clamp(num(n, "min"), num(n, "max"));
                 if x != value {
-                    self.mem.edits.remove(&(n["id"].as_u64().unwrap_or(0), 0, 0));
                     self.set(n, json!(x));
                 }
             }
@@ -549,7 +553,7 @@ impl Draw<'_> {
         let focused = ui.memory(|m| m.has_focus(id));
         let mut edit = match self.mem.edits.remove(&key) {
             Some(e) if focused || e.unsent.is_some() || now < e.keep => e,
-            _ => Edit { text: shown.to_owned(), unsent: None, keep: now },
+            _ => Edit { text: shown.to_owned(), unsent: None, touched: false, keep: now },
         };
         let fixed = on(n, "fixed");
         let before = edit.text.clone();
@@ -567,12 +571,15 @@ impl Draw<'_> {
         let changed = r.changed() && !fixed;
         if changed {
             edit.unsent = Some(now);
+            edit.touched = true;
         }
         let enter = r.lost_focus() && !multi && ui.input(|i| i.key_pressed(Key::Enter));
-        let done = r.lost_focus() && !fixed;
+        // not "unsent": a pause in the typing may have sent it already, but the
+        // number, date and table boxes only use it once it is finished
+        let done = r.lost_focus() && std::mem::take(&mut edit.touched);
         let due = edit.unsent.is_some_and(|t| now.duration_since(t) >= TYPING);
-        let typed = Typed { changed: due || (done && edit.unsent.is_some()), done: done && edit.unsent.is_some() || enter, enter, text: edit.text.clone() };
-        if typed.changed {
+        let typed = Typed { changed: due || (done && edit.unsent.is_some()), done: done || enter, enter, text: edit.text.clone() };
+        if typed.changed || typed.done {
             edit.unsent = None;
             edit.keep = now + SETTLE;
         }
@@ -772,3 +779,62 @@ impl Draw<'_> {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::{Event, Modifiers, PointerButton, RawInput};
+
+    /// Click in a box, replace its text, wait, click elsewhere: what is sent.
+    fn type_in(node: &Value, text: &str, pause: Duration) -> Vec<Value> {
+        let ctx = egui::Context::default();
+        crate::look::fonts(&ctx);
+        let (mut mem, mut out) = (Memory::default(), Vec::new());
+        let p = crate::look::palette(true);
+        let mut frame = |events: Vec<Event>| {
+            let screen = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), vec2(600.0, 400.0));
+            let input = RawInput { events, screen_rect: Some(screen), ..Default::default() };
+            let mut drawn = ctx.run_ui(input, |ui| {
+                Draw { out: &mut out, mem: &mut mem, p }.node(ui, node);
+            });
+            drawn.textures_delta.clear();
+        };
+        let button = |x: f32, y: f32, pressed: bool| Event::PointerButton {
+            pos: egui::pos2(x, y), button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE,
+        };
+        frame(vec![]);
+        frame(vec![Event::PointerMoved(egui::pos2(20.0, 15.0))]);
+        frame(vec![button(20.0, 15.0, true)]);
+        frame(vec![button(20.0, 15.0, false)]);
+        for _ in 0..8 {
+            for key in [Key::Backspace, Key::Delete] {
+                frame(vec![Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }]);
+            }
+        }
+        frame(vec![Event::Text(text.into())]);
+        std::thread::sleep(pause);
+        frame(vec![]);
+        frame(vec![Event::PointerMoved(egui::pos2(500.0, 350.0))]);
+        frame(vec![button(500.0, 350.0, true)]);
+        frame(vec![button(500.0, 350.0, false)]);
+        out
+    }
+
+    #[test]
+    fn a_number_typed_with_a_pause_is_sent() {
+        let node = json!({ "t": "spin", "id": 7, "value": 1, "min": 0, "max": 999999, "step": 1, "unit": "" });
+        for pause in [Duration::ZERO, TYPING * 2] {
+            let sent = type_in(&node, "30", pause);
+            assert_eq!(sent.len(), 1, "{sent:?}");
+            assert_eq!((sent[0]["id"].as_u64(), sent[0]["v"].as_f64()), (Some(7), Some(30.0)));
+        }
+        assert!(type_in(&node, "abc", TYPING * 2).is_empty());
+    }
+
+    #[test]
+    fn a_text_box_says_when_typing_is_finished() {
+        let node = json!({ "t": "line", "id": 8, "value": "old", "hint": "" });
+        let sent = type_in(&node, "new", TYPING * 2);
+        let last = sent.last().unwrap();
+        assert_eq!((last["v"].as_str(), last["done"].as_bool()), (Some("new"), Some(true)));
+    }
+}
