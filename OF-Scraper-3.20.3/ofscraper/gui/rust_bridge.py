@@ -17,6 +17,7 @@ import logging
 import os
 import socket
 import threading
+import time
 from collections import deque
 
 from PyQt6 import sip
@@ -63,6 +64,85 @@ FACES_AT_ONCE = 60  # creators' pictures sent per tick
 MAX_HTML = 400_000
 LOG_LINES = 1500  # at most, at a time
 LOG_KEPT = 3000  # to send again when Privacy mode changes
+
+
+LOG_HEIGHT = "native_log_height"  # gui_settings.json: px, 0 = its share of the window
+
+
+class Speed:
+    """Download speed, from the data as it arrives: the "downloaded" total only
+    grows when a whole file is finished."""
+
+    WINDOW = 5.0  # seconds it is averaged over
+    EVERY = 0.5
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._total = 0
+        self._samples: deque = deque()
+
+    def count(self, size: int) -> None:
+        with self._lock:
+            self._total += size
+
+    def now(self, at: float | None = None) -> float | None:
+        """Bytes per second, or None when it isn't time for a new figure."""
+        at = time.monotonic() if at is None else at
+        if self._samples and at - self._samples[-1][0] < self.EVERY:
+            return None
+        with self._lock:
+            total = self._total
+        self._samples.append((at, total))
+        while len(self._samples) > 2 and at - self._samples[1][0] >= self.WINDOW:
+            self._samples.popleft()
+        began, before = self._samples[0]
+        return (total - before) / (at - began) if at > began else 0.0
+
+    def install(self) -> None:
+        """Every download's data passes download_session.get_token."""
+        from ofscraper.managers.sessionmanager.ofsession import download_session
+
+        get_token = download_session.get_token
+
+        async def counted(session, size):
+            await get_token(session, size)
+            self.count(size)
+
+        download_session.get_token = counted
+
+
+def _menu_actions(menu) -> list:
+    """[heading or None, action] of a menu, with its submenus' choices in place."""
+    found = []
+    for action in menu.actions():
+        if not action.isVisible():
+            continue
+        inner = action.menu()
+        if inner is None:
+            found.append((None, action))
+        # the native table has no sticky columns
+        elif action.isEnabled() and action.text() != "Sticky columns":
+            found.extend((_plain(action.text()), a) for a in inner.actions() if a.isVisible())
+    return found
+
+
+def _menu_items(menu) -> list:
+    items, heading = [], None
+    for i, (group, action) in enumerate(_menu_actions(menu)):
+        if group and group != heading:
+            items.append({"text": group, "head": 1})
+        heading = group
+        if action.isSeparator():
+            if items and not items[-1].get("line"):
+                items.append({"i": i, "line": True})
+            continue
+        item = {"i": i, "text": _plain(action.text()), "off": not action.isEnabled(), "line": False}
+        if group:
+            item["sub"] = 1
+        if action.isCheckable():
+            item["on"] = action.isChecked()
+        items.append(item)
+    return items
 
 
 def active() -> bool:
@@ -528,11 +608,16 @@ class RustBridge(QObject):
         self._log_all = False
         self._rows_sent = 0
         self._rows_reset = True
+        self._sorting = self._sorted = False
+        self._log_height = self._saved_log_height()
+        self._speed = Speed()
+        self._speed_sent = 0.0
         self._cells: dict = {}
         self._faces_sent: set = set()
         self._picks: dict = {}
         self._install_signals()
         self._install_table_hooks()
+        self._speed.install()
         self._install_file_dialogs()
         self._install_clipboard()
         self._timer = QTimer(self)
@@ -581,6 +666,12 @@ class RustBridge(QObject):
             self._elapsed = text
             self._latest["elapsed"] = [text]
 
+    def _note_speed(self):
+        speed = self._speed.now()
+        if speed is not None and round(speed) != self._speed_sent:
+            self._speed_sent = round(speed)
+            self._latest["download_speed_updated"] = [self._speed_sent]
+
     def _send_events(self):
         events, self._events = self._events, []
         new, self._log_new = self._log_new, 0
@@ -608,6 +699,7 @@ class RustBridge(QObject):
 
         def _rebuild(*a, **k):
             self._rows_reset = True
+            self._sorted = self._sorting
             return rebuild(*a, **k)
 
         def _clear(*a, **k):
@@ -617,6 +709,65 @@ class RustBridge(QObject):
             return clear(*a, **k)
 
         table._rebuild_table, table.clear_all = _rebuild, _clear
+        table.itemChanged.connect(self._on_item)
+
+    def _on_item(self, item):
+        """A cell the table changed itself (the cart, likes)."""
+        if not self._rows_reset and item.row() < self._rows_sent:
+            self._cells[(item.row(), item.column())] = None
+
+    def _on_table(self, table, message):
+        """The user's clicks in the native table, done by the Qt one."""
+        from PyQt6.QtCore import QItemSelection, QItemSelectionModel
+        from PyQt6.QtGui import QCursor
+
+        from ofscraper.gui.widgets.data_table import COLUMNS
+
+        kind, column = message.get("do"), int(message.get("col", 0))
+        if not 0 <= column < len(COLUMNS):
+            return
+        if kind == "sort":
+            self._sorting = True
+            try:
+                table._on_header_clicked(column)
+            finally:
+                self._sorting = False
+            return
+        if kind == "columns":
+            table.open_header_menu(column, QCursor.pos())
+            return
+        row = int(message.get("row", -1))
+        media = table.item(row, COLUMNS.index("Media_ID"))
+        if media is None or media.text() != message.get("media"):
+            return  # the rows changed while the click was on its way
+        picked, last = QItemSelection(), table.rowCount() - 1
+        for first, end in message.get("rows") or [[row, row]]:
+            if 0 <= first <= end <= last:
+                picked.select(table.model().index(first, 0), table.model().index(end, 0))
+        flags = QItemSelectionModel.SelectionFlag
+        table.selectionModel().select(picked, flags.ClearAndSelect | flags.Rows)
+        if kind == "click":
+            table._on_cell_clicked(row, column)
+        elif kind == "toggle":
+            table.toggle_selected_cart()
+        elif kind == "menu":
+            table.open_cell_menu(table.item(row, column) or media, QCursor.pos())
+
+    # --- the height of the log
+
+    def _saved_log_height(self) -> int:
+        from ofscraper.gui.utils.gui_settings import load_gui_settings
+
+        try:
+            return max(0, int(load_gui_settings().get(LOG_HEIGHT) or 0))
+        except (TypeError, ValueError):
+            return 0
+
+    def _keep_log_height(self, height):
+        from ofscraper.gui.utils.gui_settings import load_gui_settings, save_gui_settings
+
+        self._log_height = max(0, int(height))
+        save_gui_settings({**load_gui_settings(), LOG_HEIGHT: self._log_height}, quiet=True)
 
     def _on_cells(self, updates):
         """After the table applied them (it was connected first), note which
@@ -635,8 +786,11 @@ class RustBridge(QObject):
     def _media_node(self, w, number):
         from ofscraper.gui.widgets.data_table import COLUMNS
 
-        return {"t": "media", "id": number, "heads": list(COLUMNS),
+        node = {"t": "media", "id": number, "heads": list(COLUMNS),
                 "hidden": [c for c in range(w.columnCount()) if w.isColumnHidden(c)]}
+        if self._sorted:
+            node["sort"] = [w._sort_column, w._sort_order == Qt.SortOrder.DescendingOrder]
+        return node
 
     def _send_rows(self):
         table = self.window.table_page.data_table
@@ -741,6 +895,7 @@ class RustBridge(QObject):
                 "daemon": page.daemon_status_label.text() if not page.daemon_status_label.isHidden() else "",
                 "count": page.row_count_label.text(),
                 "badges": self._badges(),
+                "log": self._log_height,
                 "active": bool(page._scrape_active),
                 "cancelling": bool(page._cancelling),
             }
@@ -759,10 +914,7 @@ class RustBridge(QObject):
                 continue
             kind = top.windowType()
             if isinstance(top, QMenu):
-                found.append({"t": "menu", "id": self.describe.ident(top), "items": [
-                    {"i": i, "text": _plain(a.text()), "off": not a.isEnabled(), "line": a.isSeparator()}
-                    for i, a in enumerate(top.actions()) if a.isVisible()
-                ]})
+                found.append({"t": "menu", "id": self.describe.ident(top), "items": _menu_items(top)})
                 continue
             if kind in (Qt.WindowType.ToolTip, Qt.WindowType.Popup, Qt.WindowType.SplashScreen):
                 continue
@@ -832,6 +984,7 @@ class RustBridge(QObject):
         self._send_rows()
         self._send_faces()
         self._note_elapsed()
+        self._note_speed()
         self._send_events()
 
     # --- input from the Rust window
@@ -843,6 +996,7 @@ class RustBridge(QObject):
             self._rows_reset = self._log_all = True
             self._faces_sent.clear()
             self._elapsed = ""
+            self._speed_sent = None
             return
         if kind == "nav":
             self._later(lambda: self.window._navigate(str(message.get("page"))))
@@ -858,6 +1012,9 @@ class RustBridge(QObject):
             if waiting is not None:
                 waiting.update(png=message.get("png"), error=message.get("error"))
                 waiting["loop"].quit()
+            return
+        if kind == "log_height":
+            self._later(lambda: self._keep_log_height(message.get("v") or 0))
             return
         if kind == "developer":  # Ctrl+Alt+D
             shortcut = getattr(self.window, "_ofs_devtools_shortcut", None)
@@ -879,6 +1036,8 @@ class RustBridge(QObject):
             self._later(lambda: _alive(widget) and widget.isEnabled() and not widget.isHidden() and widget.click())
         elif kind == "face":  # a creator's picture was clicked: their page
             self._later(lambda: _alive(widget) and self._open_creator(widget, message.get("row")))
+        elif kind == "table":
+            self._later(lambda: _alive(widget) and self._on_table(widget, message))
         elif kind == "close":
             self._later(lambda: _alive(widget) and widget.close())
         elif kind == "link":
@@ -922,12 +1081,17 @@ class RustBridge(QObject):
     def _choose(self, menu, number):
         from PyQt6.QtGui import QKeyEvent
 
-        actions = menu.actions()
+        actions = _menu_actions(menu)
         if not isinstance(number, int) or not 0 <= number < len(actions):
             menu.close()
             return
+        group, action = actions[number]
+        if group:  # in a submenu
+            menu.close()
+            action.trigger()
+            return
         # as pressing Enter on it, so QMenu.exec() returns the action
-        menu.setActiveAction(actions[number])
+        menu.setActiveAction(action)
         for kind in (QKeyEvent.Type.KeyPress, QKeyEvent.Type.KeyRelease):
             QApplication.sendEvent(menu, QKeyEvent(kind, Qt.Key.Key_Return, Qt.KeyboardModifier.NoModifier))
 

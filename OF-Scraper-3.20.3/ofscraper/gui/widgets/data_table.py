@@ -755,7 +755,10 @@ class MediaDataTable(QTableWidget):
         header = self.sender()
         if not isinstance(header, QHeaderView):
             header = self.horizontalHeader()
-        logical = header.logicalIndexAt(pos)
+        self.open_header_menu(header.logicalIndexAt(pos), header.mapToGlobal(pos))
+
+    def open_header_menu(self, logical: int, at):
+        """The column menu; ``at`` is where on the screen."""
         menu = QMenu(self)
 
         if logical >= 0 and 0 <= logical < len(COLUMNS):
@@ -810,7 +813,7 @@ class MediaDataTable(QTableWidget):
         reset_act.triggered.connect(self._reset_column_layout)
         menu.addAction(reset_act)
 
-        menu.exec(header.mapToGlobal(pos))
+        menu.exec(at)
 
     def _hide_column(self, logical_index: int):
         visible_count = sum(
@@ -1049,9 +1052,11 @@ class MediaDataTable(QTableWidget):
     def _on_context_menu(self, pos):
         """Right-click: cart actions for selection + filter by cell value."""
         item = self.itemAt(pos)
-        if not item:
-            return
+        if item:
+            self.open_cell_menu(item, self.mapToGlobal(pos))
 
+    def open_cell_menu(self, item, at):
+        """The menu of a cell and the selected rows; ``at`` is where on the screen."""
         col_idx = item.column()
         col_name = COLUMNS[col_idx]
         value = item.text()
@@ -1078,7 +1083,7 @@ class MediaDataTable(QTableWidget):
             lambda: self.cell_filter_requested.emit(col_name, value)
         )
         menu.addAction(filter_action)
-        menu.exec(self.mapToGlobal(pos))
+        menu.exec(at)
 
     def _on_external_cell_update(self, row_key, column_name, new_value):
         """Handle cell updates from external sources (e.g., download completion).

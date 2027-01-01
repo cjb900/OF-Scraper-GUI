@@ -8,7 +8,7 @@ mod look;
 mod sites;
 mod ui;
 
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
 use std::net::TcpListener;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver};
@@ -50,6 +50,13 @@ struct Site {
     body: Arc<Value>,
     dialogs: Arc<Value>,
     rows: Vec<Vec<String>>,
+    /// The selected rows of the results, and where a Shift click starts from.
+    picked: BTreeSet<usize>,
+    anchor: usize,
+    /// The log's height while it is dragged, or not yet sent back by the site.
+    log_height: Option<f32>,
+    /// Where the last right click was: its menu opens there.
+    menu_at: Option<egui::Pos2>,
     log: VecDeque<(String, String)>,
     busy: bool,
     progress: (f64, f64),
@@ -74,6 +81,10 @@ impl Site {
             body: none.clone(),
             dialogs: none,
             rows: Vec::new(),
+            picked: BTreeSet::new(),
+            anchor: 0,
+            log_height: None,
+            menu_at: None,
             log: VecDeque::new(),
             busy: false,
             progress: (0.0, 0.0),
@@ -161,6 +172,18 @@ fn cell_color(head: &str, value: &str, p: Pal) -> Option<Color32> {
         ("download_cart" | "unlocked", "Locked") | ("downloaded", "N/A") => p.faint,
         _ => return None,
     })
+}
+
+/// Row numbers as [first, last] pairs.
+fn ranges(rows: &BTreeSet<usize>) -> Vec<[usize; 2]> {
+    let mut out: Vec<[usize; 2]> = Vec::new();
+    for &row in rows {
+        match out.last_mut() {
+            Some(last) if last[1] + 1 == row => last[1] = row,
+            _ => out.push([row, row]),
+        }
+    }
+    out
 }
 
 fn cell_width(head: &str) -> f32 {
@@ -306,6 +329,7 @@ impl App {
             "rows" => {
                 if on(&m, "reset") {
                     site.rows.clear();
+                    site.picked.clear();
                 }
                 site.rows.extend(list(&m, "rows").iter().map(|r| {
                     r.as_array().into_iter().flatten().map(|c| c.as_str().unwrap_or("").to_string()).collect()
@@ -499,8 +523,12 @@ impl App {
             }
             ui.allocate_ui_with_layout(ui.available_size(), Layout::top_down(Align::Min), |ui| {
                 let high = ui.available_height() - 12.0;
-                Self::results(site, ui, &n["media"], (high * 0.68).max(90.0), p);
-                Self::log(site, ui, (high * 0.32).max(70.0), p);
+                let kept = site.log_height.unwrap_or(n["log"].as_f64().unwrap_or(0.0) as f32);
+                let most = (high - 130.0).max(72.0);
+                let log = if kept > 0.0 { kept } else { high * 0.32 }.clamp(72.0, most);
+                Self::results(site, ui, n, (high - log).max(90.0), &mut d);
+                Self::divider(site, ui, log, most, &mut d);
+                Self::log(site, ui, log, p);
             });
         });
         site.memory = memory;
@@ -566,12 +594,47 @@ impl App {
         });
     }
 
-    fn results(site: &Site, ui: &mut Ui, n: &Value, high: f32, p: Pal) {
+    /// The line between the results and the log: drag it, or double-click it
+    /// for the usual height.
+    fn divider(site: &mut Site, ui: &mut Ui, log: f32, most: f32, d: &mut Draw) {
+        let gap = ui.spacing().item_spacing.y;
+        let top = ui.cursor().top() - gap;
+        let area = egui::Rect::from_min_size(egui::pos2(ui.cursor().left(), top), vec2(ui.available_width(), gap)).expand2(vec2(0.0, 2.0));
+        let r = ui.interact(area, Id::unique(("divider", &site.id)), Sense::click_and_drag()).on_hover_cursor(egui::CursorIcon::ResizeVertical);
+        if r.hovered() || r.dragged() {
+            ui.painter().hline(area.x_range(), area.center().y, Stroke::new(2.0, d.p.accent));
+        }
+        if r.double_clicked() {
+            site.log_height = Some(0.0);
+            d.send(json!({ "c": "log_height", "v": 0 }));
+        } else if r.dragged() {
+            site.log_height = Some((log - r.drag_delta().y).clamp(72.0, most));
+        } else if r.drag_stopped() {
+            d.send(json!({ "c": "log_height", "v": log.round() as i64 }));
+        }
+        r.on_hover_text("Drag to resize the log. Double-click for the usual height.");
+    }
+
+    fn results(site: &mut Site, ui: &mut Ui, page: &Value, high: f32, d: &mut Draw) {
+        #[derive(PartialEq)]
+        enum Click {
+            Left,
+            Right,
+        }
+        let (n, p) = (&page["media"], d.p);
         let hidden: Vec<usize> = list(n, "hidden").iter().filter_map(|x| x.as_u64().map(|x| x as usize)).collect();
-        let heads: Vec<(usize, &str)> =
-            list(n, "heads").iter().enumerate().filter(|(i, _)| !hidden.contains(i)).map(|(i, h)| (i, h.as_str().unwrap_or(""))).collect();
+        let heads: Vec<(usize, String)> = list(n, "heads")
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| !hidden.contains(i))
+            .map(|(i, h)| (i, h.as_str().unwrap_or("").to_lowercase()))
+            .collect();
+        let names = list(n, "heads");
+        let media = names.iter().position(|h| h == "Media_ID").unwrap_or(0);
+        let sorted = n["sort"][0].as_u64().map(|c| (c as usize, n["sort"][1] == true));
+        let (mut on_head, mut on_cell) = (None, None);
         let frame = egui::Frame::new().stroke(Stroke::new(1.0, p.line)).corner_radius(10).inner_margin(6);
-        frame.show(ui, |ui| {
+        let shown = frame.show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.set_height(high - 12.0);
             if heads.is_empty() {
@@ -579,31 +642,56 @@ impl App {
             }
             ui.spacing_mut().item_spacing = vec2(10.0, 0.0);
             ScrollArea::horizontal().id_salt("results").auto_shrink([false, false]).show(ui, |ui| {
-                let mut table = TableBuilder::new(ui).id_salt("media").striped(false).auto_shrink([false, false]);
+                let mut table = TableBuilder::new(ui).id_salt("media").striped(false).sense(Sense::click()).auto_shrink([false, false]);
                 table = table.min_scrolled_height(0.0).max_scroll_height(f32::INFINITY).cell_layout(Layout::left_to_right(Align::Center));
                 for (_, h) in &heads {
-                    table = table.column(Column::initial(cell_width(&h.to_lowercase())).at_least(40.0).clip(true).resizable(true));
+                    table = table.column(Column::initial(cell_width(h)).at_least(40.0).clip(true).resizable(true));
                 }
                 table
                     .header(32.0, |mut row| {
-                        for (_, h) in &heads {
-                            row.col(|ui| {
-                                ui.add(egui::Label::new(RichText::new(h.replace('_', " ")).font(bold(13.0)).color(p.soft)).truncate());
+                        for (i, _) in &heads {
+                            let (_, r) = row.col(|ui| {
+                                let mut name = names[*i].as_str().unwrap_or("").replace('_', " ");
+                                let mut color = p.soft;
+                                if let Some((_, down)) = sorted.filter(|(c, _)| c == i) {
+                                    name = format!("{} {name}", if down { "⏷" } else { "⏶" });
+                                    color = p.accent;
+                                }
+                                ui.add(egui::Label::new(RichText::new(name).font(bold(13.0)).color(color)).truncate().selectable(false));
                             });
+                            let r = r.on_hover_cursor(egui::CursorIcon::PointingHand);
+                            if r.clicked() {
+                                on_head = Some((*i, Click::Left));
+                            } else if r.secondary_clicked() {
+                                on_head = Some((*i, Click::Right));
+                            }
                         }
                     })
                     .body(|body| {
                         body.rows(30.0, site.rows.len(), |mut row| {
-                            let cells = &site.rows[row.index()];
+                            let at = row.index();
+                            row.set_selected(site.picked.contains(&at));
+                            let cells = &site.rows[at];
                             for (i, h) in &heads {
                                 let text = cells.get(*i).map_or("", String::as_str);
-                                let color = cell_color(&h.to_lowercase(), text, p).unwrap_or(p.text);
+                                let color = cell_color(h, text, p).unwrap_or(p.text);
                                 // a long post text would be laid out whole each time
                                 let short: String = text.chars().take(160).map(|c| if c == '\n' { ' ' } else { c }).collect();
-                                row.col(|ui| {
-                                    let label = egui::Label::new(RichText::new(short).size(13.0).color(color)).truncate();
-                                    ui.add(label).on_hover_text(text);
+                                let (_, r) = row.col(|ui| {
+                                    ui.add(egui::Label::new(RichText::new(short).size(13.0).color(color)).truncate().selectable(false));
                                 });
+                                let (active, hint) = match h.as_str() {
+                                    "download_cart" => (text.starts_with('[') && text != "[downloading]", "Click to add to or take out of the cart"),
+                                    "post_id" | "media_id" => (true, "Click to open the post"),
+                                    _ => (false, text),
+                                };
+                                let r = if active { r.on_hover_cursor(egui::CursorIcon::PointingHand) } else { r };
+                                let r = if hint.is_empty() { r } else { r.on_hover_text(hint) };
+                                if r.clicked() {
+                                    on_cell = Some((at, *i, Click::Left));
+                                } else if r.secondary_clicked() {
+                                    on_cell = Some((at, *i, Click::Right));
+                                }
                             }
                         });
                     });
@@ -613,6 +701,50 @@ impl App {
                 ui.painter().text(ui.min_rect().center(), egui::Align2::CENTER_CENTER, text, FontId::proportional(14.0), p.faint);
             }
         });
+        let pointer = ui.input(|i| i.pointer.interact_pos());
+        if let Some((column, click)) = on_head {
+            if click == Click::Right {
+                site.menu_at = pointer;
+            }
+            let what = if click == Click::Left { "sort" } else { "columns" };
+            d.send(json!({ "c": "table", "id": n["id"], "do": what, "col": column }));
+        }
+        let mut act = None;
+        if let Some((row, column, click)) = on_cell {
+            let keys = ui.input(|i| i.modifiers);
+            if click == Click::Right {
+                site.menu_at = pointer;
+                if !site.picked.contains(&row) {
+                    (site.picked, site.anchor) = (BTreeSet::from([row]), row);
+                }
+                act = Some((row, column, "menu"));
+            } else if keys.shift {
+                let from = site.anchor.min(site.rows.len() - 1);
+                site.picked = (from.min(row)..=from.max(row)).collect();
+            } else if keys.command {
+                if !site.picked.remove(&row) {
+                    site.picked.insert(row);
+                }
+                site.anchor = row;
+            } else {
+                (site.picked, site.anchor) = (BTreeSet::from([row]), row);
+                act = Some((row, column, "click"));
+            }
+        }
+        // Ctrl+A and Space, unless something else has the keyboard
+        let free = ui.memory(|m| m.focused().is_none()) && site.dialogs.as_array().is_none_or(|a| a.is_empty());
+        if free && shown.response.contains_pointer() && !site.rows.is_empty() {
+            if ui.input(|i| i.modifiers.command && i.key_pressed(Key::A)) {
+                site.picked = (0..site.rows.len()).collect();
+            }
+            if let Some(first) = site.picked.first().copied().filter(|_| ui.input(|i| i.key_pressed(Key::Space))) {
+                act = Some((first, 0, "toggle"));
+            }
+        }
+        if let Some((row, column, what)) = act {
+            let id = site.rows[row].get(media).cloned().unwrap_or_default();
+            d.send(json!({ "c": "table", "id": n["id"], "do": what, "row": row, "col": column, "media": id, "rows": ranges(&site.picked) }));
+        }
     }
 
     fn log(site: &Site, ui: &mut Ui, high: f32, p: Pal) {
@@ -652,20 +784,33 @@ impl App {
         for n in shown {
             let id = n["id"].as_u64();
             let (message, menu) = (s(n, "t") == "message", s(n, "t") == "menu");
-            let width = (if menu { 360.0 } else if message { 560.0 } else { 980.0f32 }).min(screen.x - 60.0);
+            let width = (if menu { 270.0 } else if message { 560.0 } else { 980.0f32 }).min(screen.x - 60.0);
             let frame = egui::Frame::new().fill(p.panel).stroke(Stroke::new(1.0, p.line)).corner_radius(14).inner_margin(Margin::symmetric(20, 16));
             let shade = Color32::from_black_alpha(if p.dark { 140 } else { 90 });
-            let modal = Modal::new(Id::unique(("dialog", id))).frame(frame).backdrop_color(shade);
+            let name = Id::unique(("dialog", id));
+            let mut modal = Modal::new(name).frame(frame).backdrop_color(shade);
+            if let Some(at) = menu.then_some(site.menu_at).flatten() {
+                // at the mouse, and the page behind it stays as bright
+                let area = egui::Area::new(name).kind(egui::UiKind::Modal).sense(Sense::hover()).order(egui::Order::Foreground);
+                let frame = egui::Frame::new().fill(p.panel).stroke(Stroke::new(1.0, p.line)).corner_radius(10).inner_margin(6);
+                modal = Modal::new(name).area(area.fixed_pos(at).constrain(true)).frame(frame).backdrop_color(Color32::TRANSPARENT);
+            }
             let mut close = false;
             let answer = modal.show(ctx, |ui| {
                 ui.set_width(width);
                 if menu {
+                    ui.spacing_mut().item_spacing.y = 1.0;
                     for it in list(n, "items") {
                         if on(it, "line") {
                             ui.separator();
+                        } else if on(it, "head") {
+                            ui.label(RichText::new(s(it, "text")).color(p.faint).size(12.5));
                         } else {
-                            ui.allocate_ui_with_layout(vec2(width, 34.0), Layout::top_down_justified(Align::Min), |ui| {
-                                if d.button(ui, it, false).clicked() {
+                            ui.with_layout(Layout::top_down_justified(Align::Min), |ui| {
+                                let mark = if on(it, "on") { "✔ " } else if on(it, "sub") { "    " } else { "" };
+                                let words = RichText::new(format!("{mark}{}", s(it, "text").replace('\n', " ")));
+                                let b = egui::Button::new(words).frame_when_inactive(false).truncate().min_size(vec2(0.0, 30.0));
+                                if ui.add_enabled(!on(it, "off"), b).clicked() {
                                     d.send(json!({ "c": "menu", "id": id, "i": it["i"] }));
                                 }
                             });
@@ -932,5 +1077,16 @@ fn main() {
         if !OPENED.load(Ordering::SeqCst) {
             std::process::exit(sites::NOT_STARTED);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn selected_rows_are_sent_as_ranges() {
+        assert_eq!(ranges(&BTreeSet::from([0, 1, 2, 5, 7, 8])), vec![[0, 2], [5, 5], [7, 8]]);
+        assert!(ranges(&BTreeSet::new()).is_empty());
     }
 }

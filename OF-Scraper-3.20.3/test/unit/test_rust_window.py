@@ -453,3 +453,137 @@ def test_the_scrape_clock_is_sent_when_it_changes():
     label.isHidden = lambda: True
     RustBridge._note_elapsed(me)
     assert me._latest == {"elapsed": [""]}
+
+
+@pytest.fixture
+def table_bridge(tmp_path, monkeypatch):
+    """The results table with four rows, and the parts of the bridge it uses."""
+    pytest.importorskip("PyQt6")
+    from PyQt6.QtWidgets import QApplication
+
+    from ofscraper.gui import rust_bridge
+    from ofscraper.gui.utils import gui_settings
+    from ofscraper.gui.widgets.data_table import MediaDataTable
+
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(gui_settings, "_settings_path", lambda: tmp_path / "gui_settings.json")
+    table = MediaDataTable()
+    prices = ["5", "Free", "20", "3"]
+    table.load_data([
+        {"index": i, "number": i + 1, "download_cart": "[]", "username": "jane", "downloaded": i == 2,
+         "price": price, "post_id": 100 + i, "media_id": 200 + i, "text": "hi"}
+        for i, price in enumerate(prices)
+    ])
+    bridge = rust_bridge.RustBridge
+    me = types.SimpleNamespace(
+        app=app, window=types.SimpleNamespace(table_page=types.SimpleNamespace(data_table=table)),
+        _rows_reset=False, _rows_sent=4, _sorting=False, _sorted=False, _cells={}, _log=[], _log_new=0,
+        _log_all=False, _log_height=0,
+    )
+    me._on_item = lambda item: bridge._on_item(me, item)
+    bridge._install_table_hooks(me)
+    yield types.SimpleNamespace(
+        me=me, table=table, bridge=bridge, do=lambda **m: bridge._on_table(me, table, m),
+        column=lambda c: [table.item(r, c).text() for r in range(table.rowCount())],
+    )
+    table.deleteLater()
+
+
+def test_a_heading_sorts_the_results_both_ways(table_bridge):
+    from ofscraper.gui.widgets.data_table import COLUMNS
+
+    t, price = table_bridge, COLUMNS.index("Price")
+    t.do(do="sort", col=price)
+    assert t.column(COLUMNS.index("Media_ID")) == ["201", "203", "200", "202"]
+    assert t.me._rows_reset and t.bridge._media_node(t.me, t.table, 1)["sort"] == [price, False]
+    t.do(do="sort", col=price)
+    assert t.column(COLUMNS.index("Media_ID")) == ["202", "200", "203", "201"]
+    assert t.bridge._media_node(t.me, t.table, 1)["sort"] == [price, True]
+    t.table.reset_filter()  # back in the order of the run
+    assert "sort" not in t.bridge._media_node(t.me, t.table, 1)
+
+
+def test_cart_clicks_reach_the_right_rows(table_bridge):
+    from ofscraper.gui.widgets.data_table import COLUMNS
+
+    t, cart = table_bridge, COLUMNS.index("Download_Cart")
+    t.do(do="click", row=1, col=cart, media="201", rows=[[1, 1]])
+    assert t.column(cart) == ["[]", "[added]", "[]", "[]"]
+    assert (1, cart) in t.me._cells  # so the native table shows it
+    # the rows were sorted while the click was on its way: nothing happens
+    t.do(do="click", row=1, col=cart, media="999", rows=[[1, 1]])
+    assert t.column(cart) == ["[]", "[added]", "[]", "[]"]
+    t.do(do="toggle", row=0, col=0, media="200", rows=[[0, 0], [2, 3]])
+    assert t.column(cart) == ["[added]"] * 4
+
+
+def test_the_tables_menus_work_from_the_native_window(table_bridge):
+    from PyQt6.QtCore import QTimer
+    from PyQt6.QtWidgets import QApplication
+
+    from ofscraper.gui import rust_bridge
+    from ofscraper.gui.widgets.data_table import COLUMNS
+
+    t, cart, seen = table_bridge, COLUMNS.index("Download_Cart"), []
+
+    def choose(text):
+        def _run():
+            menu = QApplication.activePopupWidget()
+            items = rust_bridge._menu_items(menu)
+            seen.append([i["text"] for i in items if "text" in i])
+            t.bridge._choose(t.me, menu, next(i["i"] for i in items if i.get("text") == text))
+        QTimer.singleShot(50, _run)
+
+    choose("Add selected to cart (3)")
+    t.do(do="menu", row=0, col=cart, media="200", rows=[[0, 2]])
+    assert t.column(cart) == ["[added]", "[added]", "[]", "[]"]  # the third is downloaded already
+
+    choose('Hide "Price"')
+    t.do(do="columns", col=COLUMNS.index("Price"))
+    assert t.table.isColumnHidden(COLUMNS.index("Price"))
+    choose("Price")  # in the "Show column" submenu
+    t.do(do="columns", col=0)
+    assert not t.table.isColumnHidden(COLUMNS.index("Price"))
+    assert "Show column" in seen[2] and "Sticky columns" not in seen[2]
+
+
+def test_the_speed_follows_the_data_as_it_arrives(monkeypatch):
+    pytest.importorskip("PyQt6")
+    import asyncio
+
+    from ofscraper.gui.rust_bridge import Speed
+    from ofscraper.managers.sessionmanager.ofsession import download_session
+
+    monkeypatch.setattr(download_session, "get_token", download_session.get_token)
+    speed, asked = Speed(), []
+    speed.install()
+
+    async def acquire(size):
+        asked.append(size)
+
+    async def chunks():
+        for _ in range(4):
+            yield b"x" * 250
+
+    session = types.SimpleNamespace(leaky_bucket=types.SimpleNamespace(acquire=acquire))
+    session.get_token = lambda size: download_session.get_token(session, size)
+
+    async def download():
+        return [len(c) async for c in download_session.chunk_with_limit(session, chunks)()]
+
+    assert speed.now(0.0) == 0.0
+    assert asyncio.run(download()) == asked == [250] * 4
+    assert speed.now(0.2) is None  # too soon for a new figure
+    assert speed.now(2.0) == 500.0
+    for at in range(3, 12):
+        last = speed.now(float(at))
+    assert last == 0.0  # nothing has arrived for a while
+
+
+def test_the_log_height_is_kept(table_bridge):
+    from ofscraper.gui.utils import gui_settings
+
+    gui_settings.save_gui_settings({"theme": "dark"})
+    table_bridge.bridge._keep_log_height(table_bridge.me, 240)
+    assert gui_settings.load_gui_settings() == {"theme": "dark", "native_log_height": 240}
+    assert table_bridge.bridge._saved_log_height(table_bridge.me) == 240
