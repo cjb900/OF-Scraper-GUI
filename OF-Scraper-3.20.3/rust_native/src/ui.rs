@@ -110,7 +110,7 @@ impl Draw<'_> {
         self.send(json!({ "c": "set", "id": n["id"], "v": v }));
     }
 
-    fn text_width(&self, ui: &Ui, text: &str) -> f32 {
+    pub fn text_width(&self, ui: &Ui, text: &str) -> f32 {
         ui.painter().layout_no_wrap(text.to_owned(), FontId::proportional(14.0), Color32::WHITE).size().x
     }
 

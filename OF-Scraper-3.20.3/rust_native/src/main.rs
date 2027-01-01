@@ -446,73 +446,45 @@ impl App {
     fn run_page(site: &mut Site, ui: &mut Ui, n: &Value, out: &mut Vec<Value>, p: Pal) {
         let mut memory = std::mem::take(&mut site.memory);
         let mut d = Draw { out, mem: &mut memory, p };
-        ui.horizontal(|ui| {
-            ui.label(RichText::new("Scrape").font(bold(22.0)));
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if n["filters"].is_object() {
-                    let b = json!({ "text": "Filters", "on": site.filters });
-                    if d.button(ui, &b, false).clicked() {
-                        site.filters = !site.filters;
-                    }
+        let mut buttons: Vec<Value> = list(n, "buttons").to_vec();
+        if n["filters"].is_object() {
+            buttons.push(json!({ "text": "Filters", "on": site.filters }));
+        }
+        let widths: Vec<f32> = buttons.iter().map(|b| d.text_width(ui, s(b, "text")) + 40.0).collect();
+        let mut show = |ui: &mut Ui, b: &Value| {
+            let text = s(b, "text");
+            if d.button(ui, b, text.starts_with("Cancel") || text.starts_with("Stop")).clicked() {
+                match b["id"].as_u64() {
+                    Some(id) => d.send(json!({ "c": "click", "id": id })),
+                    None => site.filters = !site.filters,
                 }
-                for b in list(n, "buttons").iter().rev() {
-                    let text = s(b, "text");
-                    if d.button(ui, b, text.starts_with("Cancel") || text.starts_with("Stop")).clicked() {
-                        d.send(json!({ "c": "click", "id": b["id"] }));
-                    }
-                }
+            }
+        };
+        let heading = || RichText::new("Scrape").font(bold(22.0));
+        if widths.iter().sum::<f32>() + 110.0 <= ui.available_width() {
+            ui.horizontal(|ui| {
+                ui.label(heading());
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| buttons.iter().rev().for_each(|b| show(ui, b)));
             });
-        });
+        } else {
+            ui.label(heading());
+            let room = ui.available_width();
+            let mut first = 0;
+            while first < buttons.len() {
+                // as many as fit in this row, and at least one
+                let (mut end, mut used) = (first + 1, widths[first]);
+                while end < buttons.len() && used + widths[end] <= room {
+                    used += widths[end];
+                    end += 1;
+                }
+                ui.horizontal(|ui| buttons[first..end].iter().for_each(|b| show(ui, b)));
+                first = end;
+            }
+        }
         if list(n, "cart").len() > 1 {
             d.wrapped(ui, list(n, "cart"));
         }
-        look::card(p).show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            let (done, total) = site.progress;
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 24.0;
-                let big = if total > 0.0 { format!("{done} / {total}") } else if site.busy { "Working…".into() } else { "Ready".into() };
-                ui.label(RichText::new(big).font(bold(24.0)));
-                if !site.elapsed.is_empty() {
-                    ui.label(RichText::new(format!("Time {}", site.elapsed)).color(p.text)).on_hover_text("Elapsed scrape time");
-                }
-                ui.label(RichText::new(size(site.bytes)).color(p.soft));
-                if site.busy && site.speed > 0.0 {
-                    ui.label(RichText::new(format!("{}/s", size(site.speed))).color(p.soft));
-                }
-                let phase = match s(n, "daemon") {
-                    "" if site.busy => site.phase.as_str(),
-                    text => text,
-                };
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.add(egui::Label::new(RichText::new(phase).color(p.soft)).truncate());
-                });
-            });
-            look::bar(ui, if total > 0.0 { Some((done / total) as f32) } else if site.busy { None } else { Some(0.0) }, p);
-            let badges = list(n, "badges");
-            if !badges.is_empty() {
-                ScrollArea::vertical().id_salt("badges").max_height(58.0).show(ui, |ui| {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-                        for badge in badges {
-                            let (fill, color) = match badge[1].as_str().unwrap_or("") {
-                                "running" => (p.accent_soft, p.accent),
-                                "ok" => (p.raised, p.good),
-                                "fail" => (p.raised, p.bad),
-                                _ => (p.raised, p.soft),
-                            };
-                            let words = ui.painter().layout_no_wrap(badge[0].as_str().unwrap_or("").into(), FontId::proportional(12.5), color);
-                            let (rect, r) = ui.allocate_exact_size(words.size() + vec2(20.0, 6.0), Sense::hover());
-                            ui.painter().rect_filled(rect, 12, fill);
-                            ui.painter().galley(rect.min + vec2(10.0, 3.0), words, color);
-                            if let Some(e) = badge[2].as_str().filter(|e| !e.is_empty()) {
-                                r.on_hover_text(e);
-                            }
-                        }
-                    });
-                });
-            }
-        });
+        Self::badges(ui, list(n, "badges"), p);
         let room = ui.available_size();
         ui.allocate_ui_with_layout(room, Layout::left_to_right(Align::Min), |ui| {
             if site.filters && n["filters"].is_object() {
@@ -526,13 +498,72 @@ impl App {
                 });
             }
             ui.allocate_ui_with_layout(ui.available_size(), Layout::top_down(Align::Min), |ui| {
-                ui.label(RichText::new(s(n, "count")).color(p.soft));
-                let high = ui.available_height() - 34.0;
-                Self::results(site, ui, &n["media"], (high * 0.6).max(90.0), p);
-                Self::log(site, ui, (high * 0.4).max(70.0), p);
+                let high = ui.available_height() - 12.0;
+                Self::results(site, ui, &n["media"], (high * 0.68).max(90.0), p);
+                Self::log(site, ui, (high * 0.32).max(70.0), p);
             });
         });
         site.memory = memory;
+    }
+
+    /// The creators of the run; two lines of them at most, then it scrolls.
+    fn badges(ui: &mut Ui, badges: &[Value], p: Pal) {
+        if badges.is_empty() {
+            return;
+        }
+        ScrollArea::vertical().id_salt("badges").max_height(54.0).show(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                for badge in badges {
+                    let (fill, color) = match badge[1].as_str().unwrap_or("") {
+                        "running" => (p.accent_soft, p.accent),
+                        "ok" => (p.raised, p.good),
+                        "fail" => (p.raised, p.bad),
+                        _ => (p.raised, p.soft),
+                    };
+                    let words = ui.painter().layout_no_wrap(badge[0].as_str().unwrap_or("").into(), FontId::proportional(12.5), color);
+                    let (rect, r) = ui.allocate_exact_size(words.size() + vec2(20.0, 6.0), Sense::hover());
+                    ui.painter().rect_filled(rect, 12, fill);
+                    ui.painter().galley(rect.min + vec2(10.0, 3.0), words, color);
+                    if let Some(e) = badge[2].as_str().filter(|e| !e.is_empty()) {
+                        r.on_hover_text(e);
+                    }
+                }
+            });
+        });
+    }
+
+    /// The run's progress, in one row at the bottom of the window.
+    fn progress(site: &Site, ui: &mut Ui, n: &Value, status: &str, p: Pal) {
+        let (done, total) = site.progress;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 18.0;
+            let big = if total > 0.0 { format!("{done} / {total}") } else if site.busy { "Working…".into() } else { "Ready".into() };
+            ui.label(RichText::new(big).font(bold(15.0)));
+            let wide = ui.available_width() * 0.3;
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.label(RichText::new(s(n, "count")).color(p.soft));
+                let phase = match s(n, "daemon") {
+                    "" if site.busy => site.phase.as_str(),
+                    "" if status != "Ready" => status,
+                    text => text,
+                };
+                if !phase.is_empty() {
+                    ui.scope(|ui| {
+                        ui.set_max_width(wide);
+                        ui.add(egui::Label::new(RichText::new(phase).color(p.soft).size(13.0)).truncate()).on_hover_text(phase);
+                    });
+                }
+                if site.busy && site.speed > 0.0 {
+                    ui.label(RichText::new(format!("{}/s", size(site.speed))).color(p.soft));
+                }
+                ui.label(RichText::new(size(site.bytes)).color(p.soft));
+                if !site.elapsed.is_empty() {
+                    ui.label(RichText::new(format!("Time {}", site.elapsed)).color(p.text)).on_hover_text("Elapsed scrape time");
+                }
+                look::bar(ui, if total > 0.0 { Some((done / total) as f32) } else if site.busy { None } else { Some(0.0) }, p);
+            });
+        });
     }
 
     fn results(site: &Site, ui: &mut Ui, n: &Value, high: f32, p: Pal) {
@@ -810,13 +841,19 @@ impl eframe::App for App {
         let at = self.current;
         let (frame, body) = (self.sites[at].frame.clone(), self.sites[at].body.clone());
         let ready = self.sites[at].state == State::On && frame.is_object();
-        Panel::bottom("status").frame(plain(p.panel, Margin::symmetric(16, 5))).show(ui, |ui| {
-            ui.label(RichText::new(if ready { s(&frame, "status") } else { "" }).color(p.soft).size(12.5));
-        });
+        let run = s(&body, "t") == "run";
+        if ready && run {
+            Panel::bottom("progress").frame(plain(p.panel, Margin::symmetric(16, 8))).show(ui, |ui| {
+                Self::progress(&self.sites[at], ui, &body, s(&frame, "status"), p);
+            });
+        } else {
+            Panel::bottom("status").frame(plain(p.panel, Margin::symmetric(16, 5))).show(ui, |ui| {
+                ui.label(RichText::new(if ready { s(&frame, "status") } else { "" }).color(p.soft).size(12.5));
+            });
+        }
         if ready {
             Panel::left("nav").exact_size(212.0).resizable(false).frame(plain(p.panel, Margin::symmetric(10, 14))).show(ui, |ui| self.nav(ui, &frame, &mut out, p));
         }
-        let run = s(&body, "t") == "run";
         let (rest, footer) = if ready && !run { ui::split_footer(&body) } else { (None, None) };
         if let Some(row) = &footer {
             Panel::bottom("footer").frame(plain(p.panel, Margin::symmetric(28, 12))).show(ui, |ui| {
