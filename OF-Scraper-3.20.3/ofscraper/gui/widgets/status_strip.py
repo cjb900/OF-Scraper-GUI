@@ -130,6 +130,7 @@ class StatusStrip(QWidget):
         self.elapsed_label.hide()
         layout.addWidget(self.elapsed_label)
 
+        self._cancelled = False  # the last run was; its count stays unfinished
         self._elapsed_timer = QTimer(self)
         self._elapsed_timer.setInterval(1000)
         self._elapsed_timer.timeout.connect(self._tick_elapsed)
@@ -246,6 +247,7 @@ class StatusStrip(QWidget):
 
     def _start_elapsed(self):
         """Begin (or restart) the live scrape elapsed clock."""
+        self._cancelled = False
         self._scrape_t0 = time.monotonic()
         self._tick_elapsed()
         self.elapsed_label.show()
@@ -409,7 +411,12 @@ class StatusStrip(QWidget):
             # Between runs: keep Daemon badge so wait state is obvious.
             self.set_phase("daemon")
         elif self._phase == "cancelling":
-            self.set_phase("ready")
+            self._cancelled = True
+            took = self.elapsed_label.text()
+            self.set_phase("ready")  # which clears the clock
+            if took:
+                self.elapsed_label.setText(took)
+                self.elapsed_label.show()
         elif self._phase in ("running", "scraping"):
             self.set_phase("complete")
         self.refresh_health()
@@ -418,7 +425,7 @@ class StatusStrip(QWidget):
     def _on_progress_updated(self, completed: int, total: int):
         """If downloads are actively progressing, never leave the badge on Ready."""
         try:
-            if total > 0 and completed < total and self._phase in (
+            if not self._cancelled and total > 0 and completed < total and self._phase in (
                 "ready",
                 "complete",
             ):

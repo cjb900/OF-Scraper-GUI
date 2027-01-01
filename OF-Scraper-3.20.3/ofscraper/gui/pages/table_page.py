@@ -1493,7 +1493,8 @@ class TablePage(QWidget):
                 _bar_total = _run_dl + _sum_forced
                 if _bar_total > 0:
                     from ofscraper.gui.signals import app_signals as _as
-                    _as.overall_progress_updated.emit(_bar_total, _bar_total)
+                    from ofscraper.gui.utils.progress_bridge import final_progress
+                    _as.overall_progress_updated.emit(*final_progress(_bar_total, was_cancelling))
                 # Format bytes into a human-readable size string.
                 def _fmt_bytes(n):
                     # the units ofscraper's own summary uses (1 GB = 1000**3 bytes)

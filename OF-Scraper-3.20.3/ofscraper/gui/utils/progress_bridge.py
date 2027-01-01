@@ -51,6 +51,14 @@ def reset_throttle_state() -> None:
         _last_cell_flush = 0.0
 
 
+def final_progress(downloaded: int, cancelled: bool) -> tuple[int, int]:
+    """What the progress shows once a run is over: all of what it downloaded,
+    or after a cancel how much of what was planned (17 of 30)."""
+    downloaded = int(downloaded)
+    planned = _last_total if cancelled else 0
+    return downloaded, max(downloaded, planned)
+
+
 def add_download_task(task_id, total):
     """Mirror of updater.add_download_task — emits Qt signal."""
     _task_start_times[task_id] = time.time()
