@@ -1256,6 +1256,19 @@ def _build_media_rows(media, username):
     return rows
 
 
+def count_reposted_media(rows):
+    """The run summary's "duplicates": how many times media is in one more
+    post. A post found in two areas (timeline and pinned, or a label) has a
+    row for each and counts once: for 345 media in 365 posts and 424 rows the
+    summary said 79, not 20."""
+    places = {
+        (row.get("media_id"), str(row.get("post_id")))
+        for row in rows
+        if row.get("media_id") is not None
+    }
+    return len(places) - len({media_id for media_id, _post in places})
+
+
 def _build_db_rows(db_records, username, post_info=None):
     """Convert DB media records (from the medias table) into row dicts
     for the GUI data table.  This is the DB-backed equivalent of
@@ -2036,15 +2049,7 @@ def _make_gui_scraper_manager():
                                             _filtered_for_dup.append(_trf)
                                     except Exception:
                                         _filtered_for_dup.append(_trf)
-                                _seen_dbf = set()
-                                _dup_dbf = 0
-                                for _rdbf in _filtered_for_dup:
-                                    _mid_dbf = _rdbf.get('media_id')
-                                    if _mid_dbf is not None:
-                                        if _mid_dbf in _seen_dbf:
-                                            _dup_dbf += 1
-                                        else:
-                                            _seen_dbf.add(_mid_dbf)
+                                _dup_dbf = count_reposted_media(_filtered_for_dup)
                                 log.debug(
                                     f"[DIAG] DB content dup count: {_dup_dbf} dups in "
                                     f"{len(_filtered_for_dup)} rows since {_dbf_min}"

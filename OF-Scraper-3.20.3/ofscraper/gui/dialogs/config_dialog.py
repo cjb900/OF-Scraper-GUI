@@ -1505,6 +1505,14 @@ class ConfigPage(QWidget):
             from ofscraper.utils.config.config import read_config, reset_config_cache
             reset_config_cache()
             self._config = read_config(update=False) or {}
+            # the file as loaded: Save compares it with the file then
+            self._file_when_loaded = None
+            try:
+                from ofscraper.gui.utils import config_merge
+
+                self._file_when_loaded = config_merge.read_file()
+            except Exception as e:
+                log.debug(f"[GUI] config.json not kept for comparing: {e}")
             # Drop stale privacy-mode cached paths so Reload does not restore
             # empty values after the user edited config.json outside the GUI.
             self._privacy_actual = {}
@@ -1784,6 +1792,81 @@ class ConfigPage(QWidget):
         except Exception as e:
             log.error(f"Failed to load config: {e}")
             app_signals.status_message.emit(f"Failed to load config: {e}")
+
+    def _with_file_changes(self, config):
+        """``config`` with what changed in config.json since the page loaded
+        it, as the user chooses; None to not save."""
+        from ofscraper.gui.utils import config_merge
+
+        loaded = getattr(self, "_file_when_loaded", None)
+        if loaded is None:
+            return config
+        try:
+            now = config_merge.read_file()
+        except ValueError:
+            return config if self._ask_replace_unreadable() else None
+        except OSError as e:
+            log.debug(f"[GUI] config.json not compared before saving: {e}")
+            return config
+        if now is None:
+            return config
+        kept, asked, both = config_merge.compare(loaded, now, config)
+        if asked:
+            choice = self._ask_file_changes(asked, both)
+            if choice == "cancel":
+                return None
+            if choice == "keep":
+                kept = kept + [path for path in asked if path not in both]
+        if kept:
+            log.info(
+                "[GUI] Configuration: kept changes made to config.json since the page "
+                f"loaded it: {', '.join(config_merge.names(kept))}"
+            )
+        return config_merge.take(config, now, kept)
+
+    def _ask_file_changes(self, asked, both):
+        """'keep', 'page' or 'cancel' for settings changed in config.json."""
+        from ofscraper.gui.utils import config_merge
+
+        def listed(paths):
+            names = config_merge.names(paths)
+            more = [f"and {len(names) - 12} more"] if len(names) > 12 else []
+            return "\n".join(f"  • {name}" for name in names[:12] + more)
+
+        text = (
+            "config.json has changed since this page loaded it, so the page shows "
+            f"older values for:\n\n{listed(asked)}"
+        )
+        if both:
+            text += f"\n\nChanged on this page too (the page's value is saved):\n\n{listed(both)}"
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setWindowTitle("config.json has changed")
+        box.setTextFormat(Qt.TextFormat.PlainText)
+        box.setText(text)
+        box.setInformativeText(
+            "Keep both saves your changes and keeps the file's. Use this page's values "
+            "undoes the file's changes."
+        )
+        keep = box.addButton("Keep both", QMessageBox.ButtonRole.AcceptRole)
+        page = box.addButton("Use this page's values", QMessageBox.ButtonRole.DestructiveRole)
+        cancel = box.addButton(QMessageBox.StandardButton.Cancel)
+        box.setDefaultButton(keep)
+        box.setEscapeButton(cancel)
+        box.exec()
+        return {keep: "keep", page: "page"}.get(box.clickedButton(), "cancel")
+
+    def _ask_replace_unreadable(self):
+        answer = QMessageBox.question(
+            self,
+            "config.json can't be read",
+            "config.json has changed since this page loaded it, and it isn't valid JSON "
+            "now (a missing comma or quote, for example).\n\nReplace it with this page's "
+            "values? Choose No to fix the file first.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        return answer == QMessageBox.StandardButton.Yes
 
     def _save_config(self):
         """Collect widget values and save to config.json."""
@@ -2214,6 +2297,11 @@ class ConfigPage(QWidget):
                 folders = editor.entries()
                 if folders or key in config:
                     config[key] = folders
+
+            config = self._with_file_changes(config)
+            if config is None:
+                app_signals.status_message.emit("Configuration not saved")
+                return
 
             # Validate before write (uniqueness tokens, path confinement, etc.)
             try:

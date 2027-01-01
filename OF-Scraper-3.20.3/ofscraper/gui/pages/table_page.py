@@ -1476,17 +1476,8 @@ class TablePage(QWidget):
             if _psd:
                 _wf_mod._pending_summary_data = None  # consume
                 _vis_rows = list(self.data_table._display_data)
-                # Count duplicates among visible rows as fallback; per-model counts
-                # from the DB-content-filtered subset take priority when available.
-                _seen_ids = set()
-                _v_dups = 0
-                for _r in _vis_rows:
-                    _mid = _r.get("media_id")
-                    if _mid is not None:
-                        if _mid in _seen_ids:
-                            _v_dups += 1
-                        else:
-                            _seen_ids.add(_mid)
+                # Duplicates among a model's visible rows are the fallback; per-model
+                # counts from the DB-content-filtered subset take priority.
                 _dup_counts = _psd.get("dup_counts", {})
                 # Use actual per-run download counters from common_globals (stored by workflow.py).
                 # These reflect only NEW files downloaded in this run, not previously-downloaded
@@ -1553,7 +1544,11 @@ class TablePage(QWidget):
                             f" {_m_forced} skipped, {_m_failed} failed)"
                         )
                         # Append GUI-specific extras (dup count, DB ref).
-                        _dup_display = _dup_counts.get(_mname, _v_dups)
+                        _dup_display = _dup_counts.get(_mname)
+                        if _dup_display is None:
+                            _dup_display = _wf_mod.count_reposted_media(
+                                _r for _r in _vis_rows if _r.get("username") == _mname
+                            )
                         _pfx += f" | duplicates: {_dup_display}"
                         _db_total, _db_dl = _db_info.get(_mname, (0, 0))
                         _expected_db_dl = _m_dl + _m_forced

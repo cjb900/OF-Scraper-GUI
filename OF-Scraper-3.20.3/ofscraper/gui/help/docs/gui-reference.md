@@ -704,6 +704,8 @@ Controls how models are ordered (Name, Last Seen, Price, etc.) and Descending.
 
 This page edits `config.json` through a set of tabs. Changes are written to disk when you click **Save**. Each tab’s **?** button jumps to the matching section below.
 
+**If `config.json` changed while the page was open** (edited by hand, or by another page), **Save** lists the settings the page shows older values for: **Keep both** saves your changes and keeps the file's (a setting changed in both places gets the page's value), **Use this page's values** undoes the file's changes, **Cancel** saves nothing. **Reload** reads the file again and drops unsaved changes on the page.
+
 **Validation:** **Save** and scrape start both run a config check (Save Location, File Format uniqueness tokens, Directory Format under Save Location, length bounds, FFmpeg path, empty download filters). **Errors block** save/start with a clear dialog; **warnings** ask whether to continue. The same path/uniqueness rules are described under File Options below.
 
 **Windows paths:** filesystem path fields (Save Location, FFmpeg, CDM keys, temp dir, script paths) **display and save with backslashes** in the GUI; `config.json` stores them as escaped `\\`. **Directory Format** and **File Format** templates still use `/` between placeholders on all platforms.
