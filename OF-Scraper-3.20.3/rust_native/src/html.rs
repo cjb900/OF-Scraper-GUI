@@ -57,9 +57,12 @@ impl Block {
         }
     }
 
-    /// The paragraph with this text (see `words`), here or in a cell.
-    fn is(&self, text: &str) -> bool {
-        words(&self.text()) == text || self.row.iter().any(|r| r.cells.iter().flatten().any(|b| b.is(text)))
+    /// How many paragraphs have this text (see `words`): a cell's are its own.
+    fn count(&self, text: &str) -> usize {
+        match &self.row {
+            Some(row) => row.cells.iter().flatten().map(|b| b.count(text)).sum(),
+            None => (words(&self.text()) == text) as usize,
+        }
     }
 }
 
@@ -145,8 +148,9 @@ fn column_widths(columns: &[(f32, f32)], room: f32) -> Vec<f32> {
 pub enum Jump {
     Top,
     Anchor(String),
-    /// A search's find: the text of the paragraph it is in.
-    Text(String),
+    /// A search's find: the text of the paragraph it is in, and how many before
+    /// it have the same. No text: nothing was found.
+    Text(String, usize),
     /// Where the page was before it changed: an anchor and the distance from it.
     Kept(String, f32),
 }
@@ -500,6 +504,26 @@ impl Page {
         Page { key, doc: doc.into(), jump, top: None, found: None, asked: HashSet::new(), heights, blocks, width: 0.0 }
     }
 
+    /// The block that the `nth` paragraph with this text is in.
+    fn paragraph(&self, text: &str, nth: usize) -> Option<usize> {
+        let text = words(text);
+        if text.is_empty() {
+            return None;
+        }
+        let (mut seen, mut last) = (0, None);
+        for (at, block) in self.blocks.iter().enumerate() {
+            let here = block.count(&text);
+            if here > 0 {
+                seen += here;
+                last = Some(at);
+                if seen > nth {
+                    break;
+                }
+            }
+        }
+        last.or_else(|| self.blocks.iter().position(|b| words(&b.text()).contains(&text)))
+    }
+
     /// Draws it; returns a link that was clicked. Blocks out of view only keep
     /// their place.
     /// `sizes` are the pictures' own sizes; `ask` gets the pictures that are
@@ -512,21 +536,18 @@ impl Page {
             self.width = width;
             self.heights.fill(0.0);
         }
-        let mut pen = Pen { p, sizes, pictures, asked: &mut self.asked, ask, clicked: None };
         let view = ui.clip_rect();
         let start = ui.cursor().min;
         let jump = self.jump.take();
         let target = match &jump {
             Some(Jump::Anchor(name) | Jump::Kept(name, _)) => self.blocks.iter().position(|b| b.anchors.contains(name)),
-            Some(Jump::Text(text)) => {
-                let text = words(text);
-                // a table row is one block here, and a paragraph per cell there
-                let at = self.blocks.iter().position(|b| b.is(&text)).or_else(|| self.blocks.iter().position(|b| words(&b.text()).contains(&text)));
-                self.found = at;
-                at
+            Some(Jump::Text(text, nth)) => {
+                self.found = self.paragraph(text, *nth);
+                self.found
             }
             _ => None,
         };
+        let mut pen = Pen { p, sizes, pictures, asked: &mut self.asked, ask, clicked: None };
         let mut goal = None;
         // a picture can be on the page twice: it is let go of when no copy is near
         let (mut near, mut far): (HashSet<&String>, HashSet<&String>) = Default::default();
@@ -568,7 +589,7 @@ impl Page {
         match (jump, goal) {
             (Some(Jump::Top), _) => ui.scroll_to_rect_animation(line(start.y - 10_000.0), Some(egui::Align::TOP), now),
             (Some(Jump::Kept(_, by)), Some(y)) => ui.scroll_to_rect_animation(line(y + by), Some(egui::Align::TOP), now),
-            (Some(Jump::Text(_)), Some(y)) => ui.scroll_to_rect_animation(line(y), Some(egui::Align::Center), now),
+            (Some(Jump::Text(..)), Some(y)) => ui.scroll_to_rect_animation(line(y), Some(egui::Align::Center), now),
             (Some(_), Some(y)) => ui.scroll_to_rect_animation(line(y - 8.0), Some(egui::Align::TOP), now),
             _ => {}
         }
@@ -616,6 +637,14 @@ mod tests {
     }
 
     #[test]
+    fn a_find_goes_to_the_right_one_of_equal_paragraphs() {
+        let page = Page::new(1, "<ul><li>Docker</li></ul><table><tr><td><p>Docker</p></td><td><p>a</p></td></tr></table><h2>Docker</h2><p>Use  Docker</p>", "g", None);
+        let at = |text: &str, nth| page.paragraph(text, nth);
+        assert_eq!([at("Docker", 0), at("Docker", 1), at("Docker", 2), at("Docker", 9)], [Some(0), Some(1), Some(2), Some(2)]);
+        assert_eq!([at("Use Docker", 0), at("Use", 0), at("", 0), at("other", 0)], [Some(3), Some(3), None, None]);
+    }
+
+    #[test]
     fn a_picture_used_twice_is_asked_for_once() {
         let picture = "<p><img src=\"file:///a.png\" width=\"100\"></p>";
         let html = format!("{picture}{}{picture}", "<p>text</p>".repeat(900));
@@ -651,7 +680,7 @@ mod tests {
         assert_eq!(row.columns.len(), 2);
         assert_eq!(b[2].anchors, ["row"]);
         assert!(b[1].row.as_ref().unwrap().cells[1][0].spans[0].bold);
-        assert!(b[2].is("The action") && b[2].is("inner") && !b[1].is("-a"));
+        assert!(b[2].count("The action") > 0 && b[2].count("inner") > 0 && b[1].count("-a") == 0);
         for room in [60.0, 300.0, 2000.0] {
             let widths = column_widths(&[(40.0, 60.0), (80.0, 900.0)], room);
             assert!(widths.iter().sum::<f32>() <= room + 0.1, "{widths:?}");

@@ -372,6 +372,70 @@ def test_post_links_go_to_the_rows_site():
     assert site_context.post_url("", "bob", "Timeline", site="fansly") is None
 
 
+def test_message_links_open_the_conversation():
+    url = site_context.post_url
+    chat = "https://onlyfans.com/my/chats/chat/77/?firstId=123"
+    assert url("123", "bob", "Messages", site="onlyfans", chat_id="77") == chat
+    assert url("123", "bob", "Paid", site="onlyfans", chat_id="77") == chat
+    assert url("123", "bob", "Messages", site="onlyfans") == "https://onlyfans.com/my/chats/"
+    assert url("5", "bob", "Messages", site="fansly", chat_id="88") == "https://fansly.com/messages/88"
+
+
+@pytest.mark.parametrize("site, area, chat, expected", [
+    ("onlyfans", "Messages", "77", "https://onlyfans.com/my/chats/chat/77/?firstId=123"),
+    ("onlyfans", "Paid", "77", "https://onlyfans.com/my/chats/chat/77/?firstId=123"),
+    ("onlyfans", "Paid", "", "https://onlyfans.com/123/bob"),
+    ("onlyfans", "Paid", None, None),  # from the database: a post or a message
+    ("onlyfans", "Messages", None, None),
+    ("onlyfans", "Pinned", "", "https://onlyfans.com/123/bob"),
+    ("onlyfans", "Stories", "", None),
+    ("fansly", "Messages", "88", "https://fansly.com/messages/88/123"),
+    ("fansly", "Messages", None, None),
+    ("fansly", "Paid", "", None),
+    ("fansly", "Timeline", "", "https://fansly.com/post/123"),
+])
+def test_manual_links_are_ones_manual_reads(site, area, chat, expected):
+    from ofscraper.commands import manual
+    from ofscraper.sites.fansly import manual as fansly_manual
+
+    row = {"post_id": 123, "username": "bob", "responsetype": area, "chat_id": chat}
+    link = site_context.manual_url(row, site=site)
+    assert link == expected
+    if not link:
+        return
+    if site == "fansly":
+        assert fansly_manual.message_link(link) == ("88", "123") if chat else fansly_manual.post_id(link)
+    else:
+        assert manual.get_info(link) == (("77", "123", "msg") if chat else ("bob", "123", "post"))
+
+
+@pytest.mark.parametrize("raw, area, expected", [
+    ({"id": 1, "responseType": "message"}, None, "77"),
+    ({"id": 1, "responseType": "message"}, "Paid", "77"),
+    ({"id": 1, "responseType": "post"}, "Paid", ""),
+    ({"id": 1, "responseType": "post"}, None, ""),
+    ({"id": 1, "responseType": "message", "groupId": "88"}, None, "88"),
+    ({"id": 1, "responseType": "message", "groupId": None}, None, None),
+])
+def test_a_message_knows_its_conversation(raw, area, expected):
+    from ofscraper.classes.of.posts import Post
+
+    assert Post(raw, 77, "bob", responsetype=area).chat_id == expected
+
+
+def test_database_rows_know_an_onlyfans_conversation(monkeypatch):
+    from ofscraper.gui.utils import workflow
+
+    def chats():
+        rows = [{"media_id": i, "post_id": i, "api_type": a} for i, a in enumerate(("Messages", "Timeline", "Paid"))]
+        return {r["responsetype"]: r["chat_id"] for r in workflow._build_db_rows(rows, "bob", {}, 77)}
+
+    monkeypatch.setattr(site_context, "is_fansly", lambda: False)
+    assert chats() == {"Messages": "77", "Timeline": "", "Paid": None}
+    monkeypatch.setattr(site_context, "is_fansly", lambda: True)
+    assert chats()["Messages"] is None
+
+
 def test_profile_links_go_to_the_site():
     assert site_context.profile_url("bob", site="fansly") == "https://fansly.com/bob"
     assert site_context.profile_url("bob", site="onlyfans") == "https://onlyfans.com/bob"

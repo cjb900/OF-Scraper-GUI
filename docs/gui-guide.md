@@ -4,7 +4,7 @@
 
 # GUI guide
 
-This guide describes the **3.18.2** patch. The 3.17.1, 3.18.0 and 3.18.1 patches have most of these pages; the **Tools** page, **Dry run**, **Refresh the creator list** in daemon mode and the Discord **SUMMARY** level are 3.18.2 only, and PostgreSQL needs 3.18.0 or later. The 3.14.7 patch has the same pages for OnlyFans, but no Fansly tab and no **Update now**; older patches have fewer features. See [Versions](versions.md) for what each one includes.
+This guide describes the **3.20.3** patch. The 3.17.1, 3.18.0 and 3.18.1 patches have most of these pages; the **Tools** page, **Dry run**, **Refresh the creator list** in daemon mode and the Discord **SUMMARY** level need 3.18.2 or later, and PostgreSQL needs 3.18.0 or later. The 3.14.7 patch has the same pages for OnlyFans, but no Fansly tab and no **Update now**; older patches have fewer features. See [Versions](versions.md) for what each one includes.
 
 Every **?** button in the app opens the matching part of the built-in **Help / README** page, which has the full field-by-field reference.
 
@@ -69,7 +69,7 @@ Signing in to Fansly: see [Fansly authentication](#fansly-authentication).
 
 ### About & text size
 
-Click the sidebar version button (e.g. **`v3.18.2`**) — or **Help / README → About** — to open **About OF-Scraper**. Opening it again focuses the same window (it does not stack duplicates).
+Click the sidebar version button (e.g. **`v3.20.3`**) — or **Help / README → About** — to open **About OF-Scraper**. Opening it again focuses the same window (it does not stack duplicates).
 
 <details><summary>Screenshot</summary>
 
@@ -173,7 +173,7 @@ The same docs you are reading on GitHub, inside the app (they come with the patc
 
 - **Pages** on the left: README, Install, GUI guide, GUI reference, Docker, PostgreSQL, Plugins, Versions, Troubleshooting and Testing tools. Links between pages open in the Help page; links to other websites open in your browser
 - **GUI reference** is the detailed page: every option and setting, one by one. Every **?** button in the GUI opens it at that option
-- **◀ Back** / **Forward ▶** (Alt+Left / Alt+Right), **Jump to…** (the sections of the page you are on) and **Find in page** (Ctrl+F; Enter for the next match, Shift+Enter for the previous one)
+- **◀ Back** / **Forward ▶** (Alt+Left / Alt+Right), **Jump to…** (the sections of the page you are on) and **Find in page** (Ctrl+F; Enter for the next match, Shift+Enter for the previous one; **Not found** shows when the page doesn't have it)
 - **▸ Screenshot** lines open and close like on GitHub; **Show all pictures** opens every one on the page. Pictures are downloaded from GitHub the first time they are shown and kept in `gui_help_cache` in the config folder; without internet a picture shows its description instead
 - **Open on GitHub** opens the page you are on in your browser
 - **About**, **Text size** (**A−** / **A+** / size list / **Reset**; see [About & text size](#about--text-size)), **Show Welcome** (the first-run tip) and **Additional Help** (the project Discord)
@@ -716,6 +716,7 @@ A dedicated action for downloading specific posts without going through model or
 **Accepted formats on OnlyFans:**
 - Full post URL: `https://onlyfans.com/123456789/username`
 - Post ID only: `123456789`
+- One message: `https://onlyfans.com/my/chats/chat/<creator id>/?firstId=<message id>` (right-click its row in the table → **Copy link for manual download**)
 - Profile URL: `https://onlyfans.com/username` (scrapes all accessible posts for that creator)
 
 **On Fansly** (patch v550 and later):
@@ -853,7 +854,8 @@ The main scrape workspace after models are selected. Until you press **Start Scr
 - **Filter presets** — save / save as / rename / delete named filter sets; last-used restored on startup
 - **Sort** by clicking a column header; **right-click** a cell to filter by that value
 - **Column layout** — remembered width / order / visibility; **sticky columns** keep Number / Download Cart (and optionally UserName) visible while scrolling sideways
-- **Click Post ID / Media ID** — opens the OnlyFans post in your browser
+- **Click Post ID / Media ID** — opens the post, or a message's conversation, in your browser
+- **Copy link for manual download** (right-click a row) — copies the link that `ofscraper manual --url` takes for that post or message
 - **Duplicate column** (between **Downloaded** and **Unlocked**) — when the same `media_id` appears more than once (e.g. a post in both Timeline and Archived), every copy after the first shows **Duplicate** in orange; the download pipeline skips it. With **Allow duplicates** off (the default), those rows also show `Downloaded: False`
 - The footer shows the row count, filtered vs total (e.g. `42 / 1200 rows (filtered)`)
 - An empty-table overlay explains what to do when no rows are visible

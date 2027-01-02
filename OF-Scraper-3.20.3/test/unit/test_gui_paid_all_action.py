@@ -797,7 +797,7 @@ def test_append_adds_rows_instead_of_replacing(qapp, monkeypatch, tmp_path, appe
     import ofscraper.classes.placeholder as placeholder
 
     monkeypatch.setattr(placeholder, "databasePlaceholder", lambda: helper)
-    monkeypatch.setattr(workflow_mod, "_build_db_rows", lambda data, username, post_info=None: [{"media_id": 7}])
+    monkeypatch.setattr(workflow_mod, "_build_db_rows", lambda data, username, post_info=None, model_id=None: [{"media_id": 7}])
     sent = {}
     handlers = {
         name: (lambda rows, name=name: sent.setdefault(name, rows))

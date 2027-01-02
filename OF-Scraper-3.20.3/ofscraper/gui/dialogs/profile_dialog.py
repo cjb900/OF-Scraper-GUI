@@ -130,7 +130,7 @@ class ProfilePage(QWidget):
                 empty.setForeground(QColor(c("muted")))
                 self.profile_list.addItem(empty)
 
-            app_signals.status_message.emit(f"Found {len(profiles)} profiles")
+            app_signals.status_message.emit(f"Found {len(profiles)} profile{'' if len(profiles) == 1 else 's'}")
         except Exception as e:
             log.error(f"Failed to load profiles: {e}")
             app_signals.status_message.emit(f"Failed to load profiles: {e}")

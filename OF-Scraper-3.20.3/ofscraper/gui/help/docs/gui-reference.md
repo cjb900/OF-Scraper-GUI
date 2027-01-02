@@ -149,7 +149,7 @@ Notes:
 <a id="getting-started-patch"></a>
 ### GUI patch
 
-This GUI is shipped as a **patch** applied into your OF-Scraper install (for example `patch_ofscraper_3.18.2_gui.py`). After applying a new patch and restarting:
+This GUI is shipped as a **patch** applied into your OF-Scraper install (for example `patch_ofscraper_3.20.3_gui.py`). After applying a new patch and restarting:
 
 - About → **GUI patch** shows the current patch id (e.g. `…_v535`).
 - Help / README text and new UI features come from that patch.
@@ -1078,7 +1078,7 @@ This is where scraped rows appear, filters are applied, and downloads are queued
 - **Export CSV**: Saves visible (filtered) table rows to a CSV file. If rows are selected, you can export only the selection or all visible rows. Respects privacy mode for usernames.
 - **Stop Daemon**: Stops daemon mode if enabled.
 - **Select All / Deselect All**: Check mode only — controls the download cart for all visible rows.
-- **Add Selected / Remove Selected**: Check mode only — act on highlighted table rows (**Ctrl/Shift-click** to multi-select; **Space** toggles cart). Right-click also offers add/remove/toggle in check mode.
+- **Add Selected / Remove Selected**: Check mode only — act on highlighted table rows (**Ctrl/Shift-click** to multi-select; **Space** toggles cart). Right-click also offers add/remove/toggle in check mode, and **Copy link for manual download** (one link per selected post or message; not for stories, highlights and profile pictures).
 - **>> Send Downloads**: Check mode only — queues cart rows for downloading.
   - If the cart has **25+** items, a **Confirm downloads** dialog shows count by type/model and a rough ETA before queueing.
   - Preference `skip_cart_confirm` in `gui_settings.json` skips that prompt after you opt out.
@@ -1378,7 +1378,7 @@ Price of the post/message (often `Free` or a number).
 
 <a id="table-col-post-id"></a>
 ### Post ID
-ID of the post/message container. **Click** a Post ID (blue link style) to open that post on its site: OnlyFans `https://onlyfans.com/{post_id}/{username}`, Fansly `https://fansly.com/post/{post_id}`. A Fansly message has no page of its own, so it opens your Fansly inbox. Useful for inspecting content that failed to download.
+ID of the post/message container. **Click** a Post ID (blue link style) to open that post on its site: OnlyFans `https://onlyfans.com/{post_id}/{username}`, Fansly `https://fansly.com/post/{post_id}`. A message opens its conversation (your inbox, when the row doesn't say which one it is). To download a post or message again by its link, right-click its row → **Copy link for manual download**, and use the link with `ofscraper manual --url` or [Scrape individual posts](#manual-url-scrape). Useful for inspecting content that failed to download.
 
 <a id="table-col-media-id"></a>
 ### Media ID
@@ -1661,6 +1661,7 @@ specific posts without selecting a creator.
 **Accepted formats on OnlyFans:**
 - Full post URL: `https://onlyfans.com/123456789/username`
 - Post ID only: `123456789`
+- One message: `https://onlyfans.com/my/chats/chat/<creator id>/?firstId=<message id>` (right-click its row in the table → **Copy link for manual download**)
 - Profile URL: `https://onlyfans.com/username` (scrapes all accessible posts for that creator)
 
 **On Fansly** (patch v550 and later):

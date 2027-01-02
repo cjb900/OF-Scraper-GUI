@@ -6,6 +6,7 @@ from PyQt6.QtCore import Qt, QTimer, QUrl, pyqtSignal
 from PyQt6.QtGui import QAction, QColor, QDesktopServices, QFont
 from PyQt6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
     QHeaderView,
     QMenu,
     QTableView,
@@ -928,7 +929,9 @@ class MediaDataTable(QTableWidget):
         if isinstance(username, bool) or username is None:
             username = ""
         responsetype = data.get("responsetype", data.get("Responsetype", ""))
-        url = site_context.post_url(post_id, username, responsetype)
+        url = site_context.post_url(
+            post_id, username, responsetype, chat_id=data.get("chat_id")
+        )
         if not url:
             app_signals.status_message.emit(
                 f"Cannot open {site_context.site_label()} link — missing post ID or username"
@@ -936,6 +939,20 @@ class MediaDataTable(QTableWidget):
             return
         QDesktopServices.openUrl(QUrl(url))
         app_signals.status_message.emit(f"Opened {url}")
+
+    def _manual_links(self, rows) -> list[str]:
+        """Each row's link for ``ofscraper manual --url``, once per post."""
+        links = (
+            site_context.manual_url(self._display_data[r])
+            for r in rows
+            if 0 <= r < len(self._display_data)
+        )
+        return list(dict.fromkeys(link for link in links if link))
+
+    def _copy_links(self, links):
+        QApplication.clipboard().setText("\n".join(links))
+        what = "link" if len(links) == 1 else f"{len(links)} links"
+        app_signals.status_message.emit(f"Copied the {what} for a manual download")
 
     def _selected_row_indexes(self) -> list[int]:
         """Unique visual row indexes currently selected (sorted)."""
@@ -1083,6 +1100,16 @@ class MediaDataTable(QTableWidget):
             lambda: self.cell_filter_requested.emit(col_name, value)
         )
         menu.addAction(filter_action)
+        links = self._manual_links(selected)
+        if links:
+            copy_act = QAction(
+                "Copy link for manual download"
+                if len(links) == 1
+                else f"Copy {len(links)} links for manual download",
+                self,
+            )
+            copy_act.triggered.connect(lambda: self._copy_links(links))
+            menu.addAction(copy_act)
         menu.exec(at)
 
     def _on_external_cell_update(self, row_key, column_name, new_value):

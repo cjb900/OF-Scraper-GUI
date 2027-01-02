@@ -1309,6 +1309,8 @@ async def row_gather(username, model_id):
                 "post_id": ele.post_id,
                 "media_id": ele.id,
                 "text": ele.post.db_sanitized_text,
+                # not a column; for the links of messages
+                "chat_id": getattr(ele.post, "chat_id", None),
                 # not columns; where the file went, if it was downloaded
                 "directory": directory,
                 "filename": filename,

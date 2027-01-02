@@ -147,21 +147,55 @@ def profile_url(username: str, site: str | None = None) -> str:
     return f"https://{host}/{username}"
 
 
-def post_url(post_id, username: str = "", responsetype: str = "", site: str | None = None):
+MESSAGE_AREAS = ("messages", "message")
+
+
+def post_url(
+    post_id, username: str = "", responsetype: str = "", site: str | None = None, chat_id=None
+):
     """Page of a table row's post on its site, or None when there isn't one.
 
-    OnlyFans: /{post_id}/{username}. Fansly: /post/{post_id}; a message has no
-    page of its own, so it opens the inbox.
+    OnlyFans: /{post_id}/{username}. Fansly: /post/{post_id}. A message opens
+    its conversation (``chat_id``), or the inbox when that isn't known.
     """
     post_id = str(post_id or "").strip()
+    message = bool(chat_id) or str(responsetype or "").strip().lower() in MESSAGE_AREAS
     if (site or current_site()) == FANSLY:
-        if str(responsetype or "").strip().lower() in ("messages", "message"):
-            return "https://fansly.com/messages"
+        if message:
+            return f"https://fansly.com/messages/{chat_id or ''}".rstrip("/")
         return f"https://fansly.com/post/{post_id}" if post_id else None
+    if message:
+        if chat_id and post_id:
+            return f"https://onlyfans.com/my/chats/chat/{chat_id}/?firstId={post_id}"
+        return "https://onlyfans.com/my/chats/"
     username = str(username or "").strip()
     if not post_id or not username:
         return None
     return f"https://onlyfans.com/{post_id}/{username}"
+
+
+def manual_url(row: dict, site: str | None = None):
+    """The link ``ofscraper manual --url`` downloads a table row's post or
+    message with, or None when it can't: a story, a highlight, a profile
+    picture, or a message whose conversation isn't known."""
+    site = site or current_site()
+    area = str(row.get("responsetype") or "").strip().lower()
+    post_id = str(row.get("post_id") or "").strip()
+    chat_id = row.get("chat_id")
+    if not post_id.isdigit() or area in ("stories", "highlights", "profile"):
+        return None
+    if chat_id:
+        if site == FANSLY:
+            return f"https://fansly.com/messages/{chat_id}/{post_id}"
+        return post_url(post_id, site=site, chat_id=chat_id)
+    if area in MESSAGE_AREAS:
+        return None
+    # a purchase: Fansly lists media, not posts, and a row from the database
+    # doesn't say if it was a message
+    if area in ("paid", "purchased") and (site == FANSLY or chat_id is None):
+        return None
+    username = row.get("username")
+    return post_url(post_id, username if isinstance(username, str) else "", area, site)
 
 
 # --- paths -----------------------------------------------------------------------

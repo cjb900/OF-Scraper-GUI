@@ -350,7 +350,7 @@ impl App {
                 }
             }
             "jump" => {
-                let to = if m["text"].is_string() { Jump::Text(s(&m, "text").into()) } else { Jump::Anchor(s(&m, "name").into()) };
+                let to = if m["text"].is_string() { Jump::Text(s(&m, "text").into(), m["nth"].as_u64().unwrap_or(0) as usize) } else { Jump::Anchor(s(&m, "name").into()) };
                 site.memory.jumps.insert(m["id"].as_u64().unwrap_or(0), to);
             }
             "cells" => {

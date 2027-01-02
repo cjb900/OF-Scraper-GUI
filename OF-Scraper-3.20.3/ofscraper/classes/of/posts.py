@@ -216,6 +216,19 @@ class Post(base.base):
         return self._model_id
 
     @property
+    def chat_id(self):
+        """The conversation a message is in, also for a message listed under
+        another area (purchased ones are "Paid"): the creator's id on OnlyFans,
+        ``groupId`` on Fansly. "" for anything but a message, None when the
+        conversation isn't known."""
+        raw = self._post if isinstance(self._post, dict) else {}
+        kind = str(raw.get("responseType") or "").lower()
+        if kind not in ("message", "messages") and self.responsetype != "Messages":
+            return ""
+        chat = raw["groupId"] if "groupId" in raw else self._model_id
+        return str(chat) if chat else None
+
+    @property
     def username(self):
         return self._username.lower() if self._username else None
 

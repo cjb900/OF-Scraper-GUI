@@ -8,7 +8,7 @@ The ? buttons around the GUI open the GUI reference page at their option.
 import logging
 
 from PyQt6.QtCore import QPoint, Qt, QTimer, QUrl, pyqtSignal
-from PyQt6.QtGui import QDesktopServices, QKeySequence, QShortcut, QTextDocument
+from PyQt6.QtGui import QDesktopServices, QKeySequence, QShortcut, QTextCursor, QTextDocument
 from PyQt6.QtWidgets import (
     QApplication,
     QComboBox,
@@ -153,6 +153,10 @@ class HelpPage(QWidget):
         self.find_edit.setProperty("keeps_focus", True)
         self.find_edit.setMinimumWidth(180)
         nav.addWidget(self.find_edit)
+        self.find_result = QLabel("Not found")
+        self.find_result.setVisible(False)
+        self.find_edit.textChanged.connect(lambda _: self.find_result.setVisible(False))
+        nav.addWidget(self.find_result)
 
         self.expand_btn = QPushButton("Show all pictures")
         self.expand_btn.setToolTip("Open every ▸ section on this page (like clicking each one)")
@@ -593,12 +597,18 @@ class HelpPage(QWidget):
                 return self.viewer.find(text, QTextDocument.FindFlag.FindBackward)
             return self.viewer.find(text)
 
-        if not _find_once():
+        found = _find_once()
+        if not found:
             # wrap around
+            before = self.viewer.textCursor()
             cur = self.viewer.textCursor()
             cur.movePosition(cur.MoveOperation.End if backward else cur.MoveOperation.Start)
             self.viewer.setTextCursor(cur)
-            _find_once()
+            found = _find_once()
+            if not found:
+                before.clearSelection()  # the last match isn't one of this
+                self.viewer.setTextCursor(before)
+        self.find_result.setVisible(not found)
 
     def _handle_href(self, href: str):
         """Links: sections open/close, other pages, anchors, the web."""
@@ -718,6 +728,8 @@ class HelpPage(QWidget):
                         if anchor in names:
                             rect = layout.blockBoundingRect(block)
                             y = max(0, int(rect.y()) - 8 + int(offset or 0))
+                            # Find goes on from here (this scrolls too)
+                            self.viewer.setTextCursor(QTextCursor(block))
                             sb.setValue(y)
                             return True
                     it += 1

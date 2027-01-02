@@ -1249,6 +1249,7 @@ def _build_media_rows(media, username):
                     "post_id": post_id,
                     "media_id": media_id,
                     "text": text,
+                    "chat_id": getattr(post, "chat_id", None),
                 }
             )
         except Exception as e:
@@ -1269,7 +1270,18 @@ def count_reposted_media(rows):
     return len(places) - len({media_id for media_id, _post in places})
 
 
-def _build_db_rows(db_records, username, post_info=None):
+def _db_chat_id(rec, model_id):
+    """``Post.chat_id`` of a database row: the database has no Fansly
+    conversations, and doesn't say which purchases were messages."""
+    from ofscraper.gui import site_context
+
+    area = str(rec.get("api_type") or "").lower()
+    if area in ("message", "messages"):
+        return str(model_id) if model_id and not site_context.is_fansly() else None
+    return None if area in ("paid", "purchased") else ""
+
+
+def _build_db_rows(db_records, username, post_info=None, model_id=None):
     """Convert DB media records (from the medias table) into row dicts
     for the GUI data table.  This is the DB-backed equivalent of
     ``_build_media_rows`` which operates on live Media objects.
@@ -1395,6 +1407,7 @@ def _build_db_rows(db_records, username, post_info=None):
                     "post_id": rec.get("post_id", ""),
                     "media_id": rec.get("media_id", ""),
                     "text": text,
+                    "chat_id": _db_chat_id(rec, model_id),
                 }
             )
         except Exception as e:
@@ -1734,7 +1747,7 @@ def _load_models_from_db(selected_models, date_range=None, media_ids=None, stats
                     log.debug(f"[DB Load] Date filter failed for {username}: {_fe}")
 
             if data and not stats_only:
-                rows = _build_db_rows(data, username, post_info)
+                rows = _build_db_rows(data, username, post_info, model_id)
                 if rows:
                     all_rows.extend(rows)
                     log.info(

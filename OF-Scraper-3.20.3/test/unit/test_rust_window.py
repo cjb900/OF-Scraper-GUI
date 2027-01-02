@@ -537,6 +537,39 @@ def test_the_tables_menus_work_from_the_native_window(table_bridge):
     assert "Show column" in seen[2] and "Sticky columns" not in seen[2]
 
 
+def test_links_for_manual_download_are_copied_from_the_table(table_bridge, monkeypatch):
+    from PyQt6.QtCore import QTimer
+    from PyQt6.QtWidgets import QApplication
+
+    from ofscraper.gui import rust_bridge, site_context
+    from ofscraper.gui.widgets.data_table import COLUMNS
+
+    monkeypatch.setattr(site_context, "current_site", lambda: "onlyfans")
+    t, copied = table_bridge, []
+    monkeypatch.setattr(type(t.table), "_copy_links", lambda self, links: copied.append(links))
+    for row, (post, chat, area) in zip(
+        t.table._display_data, [("11", "77", "Messages"), ("12", "", "Timeline"), ("12", "", "Timeline"), ("13", "", "Stories")]
+    ):
+        row.update(post_id=post, chat_id=chat, responsetype=area, username="bob")
+    texts = []
+
+    def choose(start):
+        def _run():
+            menu = QApplication.activePopupWidget()
+            items = [i for i in rust_bridge._menu_items(menu) if "text" in i]
+            texts.append([i["text"] for i in items])
+            pick = next((i["i"] for i in items if i["text"].startswith(start)), None)
+            menu.close() if pick is None else t.bridge._choose(t.me, menu, pick)
+        QTimer.singleShot(50, _run)
+
+    choose("Copy 2 links for manual download")
+    t.do(do="menu", row=0, col=3, media="200", rows=[[0, 3]])
+    choose("Copy link")
+    t.do(do="menu", row=3, col=3, media=t.table.item(3, COLUMNS.index("Media_ID")).text(), rows=[[3, 3]])
+    assert copied == [["https://onlyfans.com/my/chats/chat/77/?firstId=11", "https://onlyfans.com/12/bob"]]
+    assert not any(x.startswith("Copy") for x in texts[1])  # a story has no such link
+
+
 def test_the_speed_follows_the_data_as_it_arrives(monkeypatch):
     pytest.importorskip("PyQt6")
     import asyncio
@@ -653,8 +686,42 @@ def test_help_links_and_search_move_the_native_page(monkeypatch):
     rust_bridge.RustBridge._send_jump(me)
     assert sent == [
         {"e": "jump", "id": 7, "name": "set-up"},
-        {"e": "jump", "id": 7, "text": "Use the right button."},
+        {"e": "jump", "id": 7, "text": "Use the right button.", "nth": 0},
     ]
+
+
+def test_find_goes_on_from_a_jump_and_says_when_nothing_is_found(monkeypatch):
+    pytest.importorskip("PyQt6")
+    from PyQt6.QtWidgets import QApplication
+
+    from ofscraper.gui import rust_bridge
+    from ofscraper.gui.pages import help_page
+
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(help_page.HelpPage, "_scroll_to_name", help_page.HelpPage._scroll_to_name)
+    monkeypatch.setattr(help_page.HelpBrowser, "find", help_page.HelpBrowser.find)
+    me = types.SimpleNamespace(app=app, _help_jump=None)
+    rust_bridge.RustBridge._install_help_hooks(me)
+    page = help_page.HelpPage()
+    page._rendered = None
+    page.viewer.setHtml('<ul><li>Docker</li></ul><p>x</p><h2><a name="d"></a>Docker</h2><p>Docker too</p>')
+    page._scroll_to_name("d")
+    page.find_edit.setText("docker")
+
+    def found():
+        page._find()
+        return me._help_jump[1]
+
+    assert found() == {"text": "Docker", "nth": 1}  # the heading, not the list above it
+    assert found() == {"text": "Docker too", "nth": 0}
+    assert found() == {"text": "Docker", "nth": 0}  # round to the top
+    assert page.find_result.isHidden()
+    page.find_edit.setText("nothing like it")
+    assert found() == {"text": "", "nth": 0}
+    assert not page.find_result.isHidden() and not page.viewer.textCursor().hasSelection()
+    page.find_edit.setText("docker")
+    assert page.find_result.isHidden()
+    page.deleteLater()
 
 
 def test_clicking_a_profile_selects_it(tmp_path, monkeypatch):

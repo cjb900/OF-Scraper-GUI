@@ -4,7 +4,7 @@
 
 # Command line
 
-Every option and command `ofscraper` takes, with an example for each, for OF-Scraper 3.18.2 with the GUI patch. `ofscraper --help` and `ofscraper <command> --help` print the same options in the terminal.
+Every option and command `ofscraper` takes, with an example for each, for OF-Scraper 3.20.3 with the GUI patch. `ofscraper --help` and `ofscraper <command> --help` print the same options in the terminal.
 
 The usernames in the examples (`creator_a`, `creator_b`) are placeholders: use your own creators' names.
 
@@ -285,7 +285,7 @@ Download the posts or media at the URLs (or ids) you give.
 
 | Option | What it does | Example |
 |---|---|---|
-| `-u`, `--url` | Post URLs or ids, comma-separated. On Fansly: `https://fansly.com/post/<id>` links, post ids, and (3.19.0) `https://fansly.com/messages/<conversation>[/<message>]` links | `ofscraper manual -u https://onlyfans.com/1234567890/creator_a`<br>`ofscraper manual --site fansly -u https://fansly.com/post/123456789012345678` |
+| `-u`, `--url` | Post URLs or ids, comma-separated. A message: `https://onlyfans.com/my/chats/chat/<creator id>/?firstId=<message id>` (right-click its row in the GUI's table → **Copy link for manual download**). On Fansly: `https://fansly.com/post/<id>` links, post ids, and (3.19.0) `https://fansly.com/messages/<conversation>[/<message>]` links | `ofscraper manual -u https://onlyfans.com/1234567890/creator_a`<br>`ofscraper manual --site fansly -u https://fansly.com/post/123456789012345678` |
 | `-f`, `--file` | A file with one URL per line | `ofscraper manual -f ~/urls.txt` |
 | `-fo`, `--force` | Fetch the posts from the API again, not from the cache | `ofscraper manual -fo -u https://onlyfans.com/1234567890/creator_a` |
 

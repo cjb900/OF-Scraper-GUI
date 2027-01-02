@@ -777,8 +777,14 @@ class RustBridge(QObject):
 
         def _find(viewer, *args):
             found = find(viewer, *args)
+            # nothing found: no paragraph is marked
+            to = {"text": "", "nth": 0}
             if found:
-                self._help_jump = (viewer, {"text": viewer.textCursor().block().text()})
+                block = viewer.textCursor().block()
+                to["text"] = text = " ".join(block.text().split())
+                while (block := block.previous()).isValid():
+                    to["nth"] += " ".join(block.text().split()) == text
+            self._help_jump = (viewer, to)
             return found
 
         help_page.HelpPage._scroll_to_name, help_page.HelpBrowser.find = _scroll, _find
