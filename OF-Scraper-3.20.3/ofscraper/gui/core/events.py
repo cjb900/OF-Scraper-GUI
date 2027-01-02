@@ -13,7 +13,6 @@ isn't kept alive by it; and a slot that fails doesn't stop the others.
 from __future__ import annotations
 
 import inspect
-import sys
 import threading
 import weakref
 
@@ -29,15 +28,6 @@ def _positional_room(slot) -> int | None:
     if any(p.kind is p.VAR_POSITIONAL for p in params):
         return None
     return sum(p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD) for p in params)
-
-
-def _qt_object_gone(obj) -> bool:
-    """Whether ``obj`` is a PyQt6 object Qt has already deleted."""
-    sip = sys.modules.get("PyQt6.sip")
-    try:
-        return sip is not None and isinstance(obj, sip.simplewrapper) and sip.isdeleted(obj)
-    except Exception:
-        return False
 
 
 class _Connection:
@@ -59,7 +49,7 @@ class _Connection:
     def slot(self):
         """The function to call, or None when its object is gone."""
         slot = self._ref() if self._ref is not None else self._slot
-        if slot is None or _qt_object_gone(getattr(slot, "__self__", None)):
+        if slot is None or _loop.object_gone(getattr(slot, "__self__", None)):
             return None
         return slot
 

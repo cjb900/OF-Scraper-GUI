@@ -1,11 +1,17 @@
 import re
-from PyQt6.QtCore import pyqtSlot
-from PyQt6.QtGui import QColor, QTextCharFormat, QFont
-from PyQt6.QtWidgets import QPlainTextEdit, QVBoxLayout, QWidget
 
 from ofscraper.gui.signals import app_signals
-from ofscraper.gui.utils.ui_scale import apply_font
 from ofscraper.gui.styles import c
+from ofscraper.gui import toolkit as tk
+from ofscraper.gui.toolkit import (
+    apply_font,
+    PLAIN,
+    pyqtSlot,
+    QColor,
+    QPlainTextEdit,
+    QVBoxLayout,
+    QWidget,
+)
 
 # Keep enough history to recolor when the theme toggles (matches QPlainTextEdit cap).
 _MAX_LINES = 10000
@@ -57,13 +63,21 @@ def _show_line(level, message) -> bool:
     return not _EMPTY_LINE.match(str(message or ""))
 
 class ConsoleLogWidget(QWidget):
-    """Log viewer widget that displays application logs with color-coded levels."""
+    """Log viewer widget that displays application logs with color-coded levels.
+
+    The Rust window draws its own (rust_bridge sends it the lines); then this
+    one only keeps them."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self._lines: list[tuple[str, str]] = []
-        self._setup_ui()
+        self.text_edit = None
+        if not PLAIN:
+            self._setup_ui()
         self._connect_signals()
+
+    def log_text(self) -> str:
+        return "\n".join(message for _level, message in self._lines)
 
     def _setup_ui(self):
         layout = QVBoxLayout(self)
@@ -81,7 +95,7 @@ class ConsoleLogWidget(QWidget):
         app_signals.theme_changed.connect(self._on_theme_changed)
 
     def _insert_line(self, level: str, message: str):
-        fmt = QTextCharFormat()
+        fmt = tk.QTextCharFormat()
         fmt.setForeground(QColor(_level_color(level)))
         cursor = self.text_edit.textCursor()
         cursor.movePosition(cursor.MoveOperation.End)
@@ -105,13 +119,14 @@ class ConsoleLogWidget(QWidget):
         self._lines.append((level, message))
         if len(self._lines) > _MAX_LINES:
             self._lines = self._lines[-_MAX_LINES:]
-        self._insert_line(level, message)
-        self._scroll_to_bottom()
+        if self.text_edit is not None:
+            self._insert_line(level, message)
+            self._scroll_to_bottom()
 
     @pyqtSlot(bool)
     def _on_theme_changed(self, _is_dark: bool):
         """Re-render stored lines so baked-in light/dark colors don't stick."""
-        if not self._lines:
+        if not self._lines or self.text_edit is None:
             return
         at_bottom = True
         try:
@@ -127,4 +142,5 @@ class ConsoleLogWidget(QWidget):
 
     def clear_log(self):
         self._lines.clear()
-        self.text_edit.clear()
+        if self.text_edit is not None:
+            self.text_edit.clear()

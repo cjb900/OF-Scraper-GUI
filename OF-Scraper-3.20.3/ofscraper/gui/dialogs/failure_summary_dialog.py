@@ -2,27 +2,27 @@
 
 from __future__ import annotations
 
-from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtGui import QFont
-from PyQt6.QtWidgets import (
+from ofscraper.gui.styles import c
+from ofscraper.gui.toolkit import (
+    apply_font,
     QDialog,
+    QFont,
     QHBoxLayout,
     QLabel,
+    Qt,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
+    Signal,
+    StyledButton,
 )
-
-from ofscraper.gui.utils.ui_scale import apply_font
-from ofscraper.gui.styles import c
-from ofscraper.gui.widgets.styled_button import StyledButton
 
 
 class FailureSummaryDialog(QDialog):
     """Shows failed downloads and optional table/cart actions."""
 
-    filter_requested = pyqtSignal(list)  # list of media_id strings
-    add_to_cart_requested = pyqtSignal(list)  # list of media_id strings
+    filter_requested = Signal(list)  # list of media_id strings
+    add_to_cart_requested = Signal(list)  # list of media_id strings
 
     def __init__(self, failures: list[dict], parent=None, *, show_cart_actions: bool = True):
         super().__init__(parent)

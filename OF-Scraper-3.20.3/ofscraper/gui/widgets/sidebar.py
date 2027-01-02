@@ -1,15 +1,20 @@
 import re
 
 import arrow
-from PyQt6.QtCore import Qt, QDate, pyqtSignal
-from PyQt6.QtGui import QFont
-from PyQt6.QtWidgets import (
+
+from ofscraper.gui.styles import c
+from ofscraper.gui.core.loop import call_later
+from ofscraper.gui.signals import app_signals
+from ofscraper.gui.toolkit import (
+    apply_font,
     QCheckBox,
     QComboBox,
+    QDate,
     QDateEdit,
     QDoubleSpinBox,
-    QFrame,
+    QFont,
     QFormLayout,
+    QFrame,
     QGridLayout,
     QGroupBox,
     QHBoxLayout,
@@ -19,18 +24,16 @@ from PyQt6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QSpinBox,
     QStackedWidget,
+    Qt,
     QTimeEdit,
     QToolButton,
     QVBoxLayout,
     QWidget,
-    QSizePolicy,
+    Signal,
 )
-
-from ofscraper.gui.styles import c
-from ofscraper.gui.utils.ui_scale import apply_font
-from ofscraper.gui.signals import app_signals
 from ofscraper.gui.utils.group_layout import compact_group, tune_group_layout
 
 
@@ -224,7 +227,7 @@ class FilterState:
 class FilterSidebar(QWidget):
     """Collapsible filter sidebar — replaces the Textual sidebar with all filter fields."""
 
-    filter_changed = pyqtSignal()  # emitted when any filter value changes
+    filter_changed = Signal()  # emitted when any filter value changes
 
     def __init__(self, parent=None, embedded=False):
         super().__init__(parent)
@@ -947,7 +950,8 @@ class FilterSidebar(QWidget):
     # ------------------------------------------------------------------
 
     def _reload_preset_combo(self, select_name: str | None = None):
-        if self._embedded or not getattr(self, "preset_combo", None):
+        # "is None": an empty QComboBox counts as false, so it was never filled
+        if self._embedded or getattr(self, "preset_combo", None) is None:
             return
         from ofscraper.gui.utils.filter_presets import preset_names
 
@@ -1030,9 +1034,7 @@ class FilterSidebar(QWidget):
                 self._preset_loading = False
             if apply_sidebar_filters(self, entry.get("filters") or {}):
                 # Defer emit so the table page can finish connecting filter_changed.
-                from PyQt6.QtCore import QTimer
-
-                QTimer.singleShot(0, self.filter_changed.emit)
+                call_later(0, self.filter_changed.emit)
         except Exception as e:
             import logging
 

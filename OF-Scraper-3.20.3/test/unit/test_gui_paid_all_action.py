@@ -502,11 +502,23 @@ def _fake_area_page(**state):
     return area
 
 
+class _Timer:
+    """Ticks when told to."""
+
+    def __init__(self, _ms, fn):
+        _Timer.tick = staticmethod(fn)
+
+    def start(self):
+        pass
+
+    stop = start
+
+
 def test_pick_offers_to_load_subscriptions(pick, monkeypatch):
-    from PyQt6.QtCore import QTimer
     from PyQt6.QtWidgets import QDialog, QMessageBox
 
     page, state = pick
+    monkeypatch.setattr("ofscraper.gui.pages.action_page.Timer", _Timer)
     page.area_page = _fake_area_page()  # page.window() is the page itself here
     state["names"] = []
     monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
@@ -518,21 +530,19 @@ def test_pick_offers_to_load_subscriptions(pick, monkeypatch):
     assert page.area_page.started == [1]
     assert not page._paid_all_pick_btn.isEnabled()
     assert page._paid_all_pick_btn.text() == "Loading…"
-    timer = page.findChildren(QTimer)[-1]
 
-    timer.timeout.emit()  # still loading
+    _Timer.tick()  # still loading
     assert opened == []
 
     page.area_page._models_loading = False  # load finished
     page.area_page._models_loaded = True
     state["names"] = ["Alice", "bob"]
-    timer.timeout.emit()
+    _Timer.tick()
     assert opened == [["Alice", "bob"]]  # Pick… opened again by itself
     assert page._paid_all_pick_btn.isEnabled() and page._paid_all_pick_btn.text() == "Pick…"
 
 
 def test_pick_load_declined_or_failed(pick, monkeypatch):
-    from PyQt6.QtCore import QTimer
     from PyQt6.QtWidgets import QMessageBox
 
     page, state = pick
@@ -542,6 +552,7 @@ def test_pick_load_declined_or_failed(pick, monkeypatch):
     monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: told.append(a[1]))
 
     # "No" at the question: nothing loads, no second message
+    monkeypatch.setattr("ofscraper.gui.pages.action_page.Timer", _Timer)
     page.area_page = _fake_area_page()
     monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.No)
     page._on_paid_all_pick()
@@ -551,7 +562,7 @@ def test_pick_load_declined_or_failed(pick, monkeypatch):
     monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
     page._on_paid_all_pick()
     page.area_page._models_loading = False
-    page.findChildren(QTimer)[-1].timeout.emit()
+    _Timer.tick()
     assert page._paid_all_pick_btn.isEnabled() and told == []
 
     # already loaded but no subscriptions: just explain

@@ -13,12 +13,14 @@ from __future__ import annotations
 
 import atexit
 import codecs
+import datetime
 import enum
 import logging
 import re
 import subprocess
 import sys
 import threading
+from collections import deque
 
 from ofscraper.gui.core import loop as _loop
 from ofscraper.gui.core.events import Signal
@@ -67,6 +69,19 @@ class Qt:
     class SortOrder(enum.Enum):
         AscendingOrder = 0
         DescendingOrder = 1
+
+    class CursorShape(enum.Enum):
+        PointingHandCursor = 13
+
+    class ScrollBarPolicy(enum.Enum):
+        ScrollBarAsNeeded = 0
+        ScrollBarAlwaysOff = 1
+
+    class ContextMenuPolicy(enum.Enum):
+        CustomContextMenu = 3
+
+    class WidgetAttribute(enum.Enum):
+        WA_TransparentForMouseEvents = 51
 
     class ConnectionType(enum.Enum):
         AutoConnection = 0
@@ -117,6 +132,106 @@ class QFont:
     pixelSize = pointSize
 
 
+class QSize:
+    def __init__(self, *_):
+        pass
+
+
+class QIcon(QSize):
+    pass
+
+
+class QSizePolicy:
+    class Policy(enum.Enum):
+        Fixed = 0
+        Minimum = 1
+        Maximum = 4
+        Preferred = 5
+        Expanding = 7
+
+
+# --- dates and times -------------------------------------------------------------------
+
+class _Moment:
+    """What QDate and QTime share; an impossible one isn't valid."""
+
+    _w_CODES = {"yyyy": "%Y", "MM": "%m", "dd": "%d", "HH": "%H", "mm": "%M", "ss": "%S"}
+    _w_kind = _w_start = None
+
+    def __init__(self, *parts):
+        try:
+            self._w_at = self._w_kind(*parts)
+        except (TypeError, ValueError):
+            self._w_at = None
+
+    @classmethod
+    def _w_format(cls, form) -> str:
+        return re.sub("|".join(cls._w_CODES), lambda m: cls._w_CODES[m[0]], form)
+
+    @classmethod
+    def fromString(cls, text, form):
+        made = cls()
+        made._w_at = None
+        if len(text) == len(form):  # every part has its zeros
+            try:
+                made._w_at = cls._w_start(datetime.datetime.strptime(text, cls._w_format(form)))
+            except ValueError:
+                pass
+        return made
+
+    def isValid(self) -> bool:
+        return self._w_at is not None
+
+    def toString(self, form) -> str:
+        if self._w_at is None:
+            return ""
+        # not %Y: some systems write the year 999 without its zero
+        form = form.replace("yyyy", f"{getattr(self._w_at, 'year', 0):04d}")
+        return self._w_at.strftime(self._w_format(form))
+
+    def __eq__(self, other):
+        return type(other) is type(self) and other._w_at == self._w_at
+
+    def __hash__(self):
+        return hash(self._w_at)
+
+    def __repr__(self):
+        return f"{type(self).__name__}({self._w_at})"
+
+
+class QDate(_Moment):
+    _w_kind = datetime.date
+    _w_start = datetime.datetime.date
+
+    @classmethod
+    def currentDate(cls):
+        today = datetime.date.today()
+        return cls(today.year, today.month, today.day)
+
+    def year(self) -> int:
+        return self._w_at.year if self._w_at else 0
+
+    def month(self) -> int:
+        return self._w_at.month if self._w_at else 0
+
+    def day(self) -> int:
+        return self._w_at.day if self._w_at else 0
+
+
+class QTime(_Moment):
+    _w_kind = datetime.time
+    _w_start = datetime.datetime.time
+
+    def hour(self) -> int:
+        return self._w_at.hour if self._w_at else -1
+
+    def minute(self) -> int:
+        return self._w_at.minute if self._w_at else -1
+
+    def second(self) -> int:
+        return self._w_at.second if self._w_at else -1
+
+
 def _quiet(*names):
     """Methods about looks, which the Rust window decides: they do nothing."""
     def add(cls):
@@ -160,7 +275,8 @@ class QObject:
     "setMinimumWidth", "setMinimumHeight", "setMinimumSize", "setMaximumWidth", "setMaximumHeight",
     "setFixedWidth", "setFixedHeight", "setFixedSize", "setSizePolicy", "setContentsMargins", "setFont",
     "setStyleSheet", "setWordWrap", "setAlignment", "setCursor", "setFocus", "setAlternatingRowColors",
-    "setAccessibleName", "update", "adjustSize", "resize",
+    "setAccessibleName", "update", "adjustSize", "resize", "setAttribute", "setUpdatesEnabled", "updateGeometry",
+    "raise_", "activateWindow", "setContextMenuPolicy", "setFocusPolicy",
 )
 class QWidget(QObject):
     def __init__(self, parent=None):
@@ -206,7 +322,12 @@ class QWidget(QObject):
         top = self
         while top._w_parent is not None:
             top = top._w_parent
-        return top
+        return getattr(top, "main_window", None) or top  # a page is part of the main window
+
+    def width(self) -> int:
+        return 0  # only the Rust window knows
+
+    height = width
 
     def isWindow(self) -> bool:
         return self._w_parent is None
@@ -256,6 +377,9 @@ class QWidget(QObject):
 
     def setHidden(self, on) -> None:
         self.setVisible(not on)
+
+    def hideEvent(self, event) -> None:
+        pass
 
     def _w_tell_shown(self) -> None:
         self.showEvent(None)
@@ -370,6 +494,10 @@ class QVBoxLayout(_Layout):
     def addWidget(self, widget, *_, **__) -> None:
         self._w_add(_Item(widget=widget))
 
+    def insertWidget(self, i, widget, *_, **__) -> None:
+        self.addWidget(widget)
+        self._w_items.insert(i if i >= 0 else len(self._w_items), self._w_items.pop())
+
     def addLayout(self, layout, *_, **__) -> None:
         self._w_add(_Item(layout=layout))
 
@@ -383,6 +511,17 @@ class QHBoxLayout(QVBoxLayout):
     pass
 
 
+class FlowLayout(QVBoxLayout):
+    """A row that wraps."""
+
+    def __init__(self, parent=None, **_spacing):
+        super().__init__(parent)
+
+    def heightForWidth(self, _width) -> int:
+        return 0
+
+
+@_quiet("setHorizontalSpacing", "setVerticalSpacing", "setColumnStretch", "setColumnMinimumWidth", "setRowStretch")
 class QGridLayout(_Layout):
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -393,17 +532,26 @@ class QGridLayout(_Layout):
         self._w_places.append((row, column, rows, columns))
         self._w_adopt(item)
 
-    def addWidget(self, widget, *place) -> None:
+    def addWidget(self, widget, *place, **_) -> None:
         self._w_put(_Item(widget=widget), *place)
 
-    def addLayout(self, layout, *place) -> None:
+    def addLayout(self, layout, *place, **_) -> None:
         self._w_put(_Item(layout=layout), *place)
+
+    def takeAt(self, i):
+        del self._w_places[i]
+        return super().takeAt(i)
+
+    def removeWidget(self, w) -> None:
+        for i in reversed(range(len(self._w_items))):
+            if self._w_items[i].widget() is w:
+                self.takeAt(i)
 
     def getItemPosition(self, i) -> tuple:
         return self._w_places[i]
 
 
-@_quiet("setLabelAlignment", "setFieldGrowthPolicy", "setRowWrapPolicy", "setHorizontalSpacing", "setVerticalSpacing")
+@_quiet("setLabelAlignment", "setFormAlignment", "setFieldGrowthPolicy", "setRowWrapPolicy", "setHorizontalSpacing", "setVerticalSpacing")
 class QFormLayout(_Layout):
     class ItemRole(enum.Enum):
         LabelRole = 0
@@ -480,10 +628,14 @@ class QGroupBox(QWidget):
             self._w_say("toggled", self._w_checked)
 
 
+@_quiet("setFrameShadow")
 class QFrame(QWidget):
     class Shape(enum.Enum):
         NoFrame = 0
         HLine = 4
+
+    class Shadow(enum.Enum):
+        Sunken = 48
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -570,8 +722,10 @@ class QTabWidget(_Stack):
         return self._w_names[i]
 
 
-@_quiet("setSizes", "setStretchFactor", "setChildrenCollapsible")
+@_quiet("setSizes", "setStretchFactor", "setChildrenCollapsible", "setHandleWidth")
 class QSplitter(QWidget):
+    splitterMoved = Signal(int, int)
+
     def __init__(self, orientation=Qt.Orientation.Horizontal, parent=None):
         super().__init__(parent)
         self._w_orientation = orientation
@@ -587,6 +741,9 @@ class QSplitter(QWidget):
 
     def widget(self, i):
         return self._w_children[i]
+
+    def sizes(self) -> list:
+        return []
 
 
 # --- controls --------------------------------------------------------------------------
@@ -606,6 +763,9 @@ class QLabel(QWidget):
 
     def setText(self, text) -> None:
         self._w_text = str(text or "")
+
+    def clear(self) -> None:
+        self._w_text = ""
 
     def textFormat(self):
         return self._w_format
@@ -671,6 +831,12 @@ class StyledButton(QPushButton):
             self.setProperty("danger", True)
 
 
+@_quiet("setAutoRaise")
+class QToolButton(QAbstractButton):
+    def __init__(self, parent=None):
+        super().__init__("", parent)
+
+
 class QCheckBox(QAbstractButton):
     def __init__(self, text="", parent=None):
         super().__init__(text, parent)
@@ -683,12 +849,42 @@ class QRadioButton(QCheckBox):
             self.setChecked(True)  # clicking the chosen one keeps it
             self._w_say("clicked", True)
 
+    _w_group = None
+
     def setChecked(self, on) -> None:
-        if on and self._w_parent is not None:
-            for other in self._w_parent.children():
-                if isinstance(other, QRadioButton) and other is not self:
-                    QAbstractButton.setChecked(other, False)
+        if self._w_group is not None:
+            others = self._w_group._w_buttons.values() if self._w_group._w_one_only else ()
+        else:
+            others = self._w_parent.children() if self._w_parent is not None else ()
+        for other in others if on else ():
+            if isinstance(other, QRadioButton) and other is not self and other._w_group is self._w_group:
+                QAbstractButton.setChecked(other, False)
         super().setChecked(on)
+
+
+class QButtonGroup(QObject):
+    """Radio buttons that are one choice, each with a number."""
+
+    idClicked = Signal(int)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._w_buttons: dict = {}
+        self._w_one_only = True
+
+    def setExclusive(self, on) -> None:
+        self._w_one_only = bool(on)
+
+    def addButton(self, button, number) -> None:
+        self._w_buttons[number] = button
+        button._w_group = self
+        button.clicked.connect(lambda _on: self._w_say("idClicked", number))
+
+    def button(self, number):
+        return self._w_buttons.get(number)
+
+    def checkedButton(self):
+        return next((b for b in self._w_buttons.values() if b.isChecked()), None)
 
 
 class QComboBox(QWidget):
@@ -833,8 +1029,20 @@ class QSpinBox(QAbstractSpinBox):
 
 
 class QDoubleSpinBox(QAbstractSpinBox):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._w_places = 2
+        self._w_value = self._w_low = 0.0
+        self._w_high, self._w_step = 99.99, 1.0
+
+    def setValue(self, value) -> None:
+        super().setValue(round(float(value), self._w_places))
+
     def decimals(self) -> int:
-        return 2
+        return self._w_places
+
+    def setDecimals(self, places) -> None:
+        self._w_places = int(places)
 
 
 class _TextBox(QWidget):
@@ -944,8 +1152,38 @@ class QTextBrowser(QTextEdit):
         self._w_opens_links = bool(on)
 
 
+@_quiet("setDisplayFormat", "setCalendarPopup", "setSpecialValueText")
 class QDateTimeEdit(QWidget):
-    pass
+    _w_changed = ""  # the signal
+
+    def _w_set(self, value) -> None:
+        if value.isValid() and value != self._w_value:
+            self._w_value = value
+            self._w_say(self._w_changed, value)
+
+
+class QDateEdit(QDateTimeEdit):
+    dateChanged = Signal(object)
+    _w_changed = "dateChanged"
+    _w_value = QDate(2000, 1, 1)
+
+    def date(self) -> QDate:
+        return self._w_value
+
+    def setDate(self, date) -> None:
+        self._w_set(date)
+
+
+class QTimeEdit(QDateTimeEdit):
+    timeChanged = Signal(object)
+    _w_changed = "timeChanged"
+    _w_value = QTime(0, 0, 0)
+
+    def time(self) -> QTime:
+        return self._w_value
+
+    def setTime(self, time) -> None:
+        self._w_set(time)
 
 
 class _Measure(QWidget):
@@ -974,6 +1212,7 @@ class _Measure(QWidget):
         return self._w_high
 
 
+@_quiet("setTextVisible")
 class QProgressBar(_Measure):
     pass
 
@@ -984,24 +1223,40 @@ class QSlider(_Measure):
 
 # --- lists and tables ------------------------------------------------------------------
 
-@_quiet("setFont", "setForeground", "setBackground", "setTextAlignment", "setToolTip")
+@_quiet("setFont", "setForeground", "setBackground", "setTextAlignment", "setToolTip", "setIcon")
 class _Cell:
+    """Kept small: the results table has 17 for each row."""
+
+    __slots__ = ("_w_text", "_w_data", "_w_flags", "_w_list")
+    _w_USUAL = Qt.ItemFlag.ItemIsSelectable | Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsUserCheckable
+
     def __init__(self, text=""):
         self._w_text = str(text)
-        self._w_data: dict = {}
-        flag = Qt.ItemFlag
-        self._w_flags = flag.ItemIsSelectable | flag.ItemIsEnabled | flag.ItemIsUserCheckable
+        self._w_data = None
+        self._w_flags = self._w_USUAL
+        self._w_list = None  # the list or table it is in
+
+    def _w_changed(self) -> None:
+        if self._w_list is not None:
+            self._w_list._w_say("itemChanged", self)
 
     def text(self) -> str:
         return self._w_text
 
     def setText(self, text) -> None:
-        self._w_text = str(text)
+        text = str(text)
+        if text != self._w_text:
+            self._w_text = text
+            self._w_changed()
 
     def data(self, role):
-        return self._w_text if role == Qt.ItemDataRole.DisplayRole else self._w_data.get(int(role))
+        if role == Qt.ItemDataRole.DisplayRole:
+            return self._w_text
+        return self._w_data.get(int(role)) if self._w_data else None
 
     def setData(self, role, value) -> None:
+        if self._w_data is None:
+            self._w_data = {}
         self._w_data[int(role)] = value
 
     def flags(self):
@@ -1014,17 +1269,16 @@ class _Cell:
         return self.data(Qt.ItemDataRole.CheckStateRole) or Qt.CheckState.Unchecked
 
     def setCheckState(self, state) -> None:
-        changed = self.data(Qt.ItemDataRole.CheckStateRole) != state
-        self.setData(Qt.ItemDataRole.CheckStateRole, state)
-        owner = getattr(self, "_w_list", None)
-        if changed and owner is not None:
-            owner._w_say("itemChanged", self)
+        if self.data(Qt.ItemDataRole.CheckStateRole) != state:
+            self.setData(Qt.ItemDataRole.CheckStateRole, state)
+            self._w_changed()
 
 
 class QListWidgetItem(_Cell):
+    __slots__ = ("_w_hidden", "_w_selected")
+
     def __init__(self, text=""):
         super().__init__(text)
-        self._w_list = None
         self._w_hidden = self._w_selected = False
 
     def isHidden(self) -> bool:
@@ -1076,6 +1330,7 @@ class QAbstractItemView(QWidget):
         self._w_edits = triggers
 
 
+@_quiet("setIconSize")
 class QListWidget(QAbstractItemView):
     currentItemChanged = Signal(object, object)
     itemChanged = Signal(object)
@@ -1123,21 +1378,63 @@ class QListWidget(QAbstractItemView):
 
 
 class QTableWidgetItem(_Cell):
+    __slots__ = ("_w_row", "_w_column")
+    _w_USUAL = _Cell._w_USUAL | Qt.ItemFlag.ItemIsEditable
+
     def __init__(self, text=""):
         super().__init__(text)
-        self._w_flags |= Qt.ItemFlag.ItemIsEditable
+        self._w_row = self._w_column = -1
 
     def __lt__(self, other):
         return self._w_text < other._w_text
 
+    def row(self) -> int:
+        return self._w_row
 
-@_quiet("setSectionResizeMode", "setStretchLastSection", "setVisible", "resizeSection", "setDefaultSectionSize")
+    def column(self) -> int:
+        return self._w_column
+
+
+@_quiet("setSectionResizeMode", "setStretchLastSection", "setVisible", "resizeSection", "setDefaultSectionSize",
+        "setSectionsMovable")
 class QHeaderView(QWidget):
+    """A table's headings; "visual" is where a column was moved to."""
+
+    sectionClicked = Signal(int)
+    sectionResized = Signal(int, int, int)
+    sectionMoved = Signal(int, int, int)
+    customContextMenuRequested = Signal(object)
+
     class ResizeMode(enum.Enum):
         Interactive = 0
         Stretch = 1
         Fixed = 2
         ResizeToContents = 3
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._w_order: list = []
+
+    def _w_resize(self, count) -> None:
+        kept = [c for c in self._w_order if c < count]
+        self._w_order = kept + [c for c in range(count) if c not in kept]
+
+    def count(self) -> int:
+        return len(self._w_order)
+
+    def stretchLastSection(self) -> bool:
+        return True
+
+    def logicalIndex(self, visual) -> int:
+        return self._w_order[visual] if 0 <= visual < len(self._w_order) else -1
+
+    def visualIndex(self, logical) -> int:
+        return self._w_order.index(logical) if logical in self._w_order else -1
+
+    def moveSection(self, visual, to) -> None:
+        logical = self._w_order.pop(visual)
+        self._w_order.insert(to, logical)
+        self._w_say("sectionMoved", logical, visual, to)
 
 
 class _Row:
@@ -1148,19 +1445,27 @@ class _Row:
         return self._w_row
 
 
+@_quiet("resizeColumnsToContents")
 class QTableWidget(QAbstractItemView):
     itemSelectionChanged = Signal()
     itemChanged = Signal(object)
+    cellClicked = Signal(int, int)
+    doubleClicked = Signal(object)
+    customContextMenuRequested = Signal(object)
 
     def __init__(self, rows=0, columns=0, parent=None):
+        if rows is None or isinstance(rows, QWidget):  # QTableWidget(parent)
+            rows, parent = 0, rows
         super().__init__(parent)
-        self._w_columns = columns
         self._w_rows: list = [{} for _ in range(rows)]
         self._w_heads: dict = {}
+        self._w_widths: dict = {}
         self._w_hidden_rows: set = set()
+        self._w_hidden_columns: set = set()
         self._w_selected: set = set()
         self._w_at = -1
-        self._w_header = QHeaderView()
+        self._w_header, self._w_side = QHeaderView(), QHeaderView()
+        self.setColumnCount(columns)
 
     def rowCount(self) -> int:
         return len(self._w_rows)
@@ -1168,21 +1473,49 @@ class QTableWidget(QAbstractItemView):
     def columnCount(self) -> int:
         return self._w_columns
 
+    def setColumnCount(self, count) -> None:
+        self._w_columns = count
+        self._w_header._w_resize(count)
+
+    def columnWidth(self, column) -> int:
+        return self._w_widths.get(column, 100)
+
+    def setColumnWidth(self, column, width) -> None:
+        before, self._w_widths[column] = self.columnWidth(column), int(width)
+        if before != width:
+            self._w_header._w_say("sectionResized", column, before, width)
+
+    def isColumnHidden(self, column) -> bool:
+        return column in self._w_hidden_columns
+
+    def setColumnHidden(self, column, on) -> None:
+        (self._w_hidden_columns.add if on else self._w_hidden_columns.discard)(column)
+
     def setRowCount(self, count) -> None:
-        self._w_rows = self._w_rows[:count] + [{} for _ in range(count - len(self._w_rows))]
+        del self._w_rows[count:]
+        self._w_rows.extend({} for _ in range(count - len(self._w_rows)))
         self._w_hidden_rows = {r for r in self._w_hidden_rows if r < count}
         if any(r >= count for r in self._w_selected):
             self._w_select({r for r in self._w_selected if r < count})
         if self._w_at >= count:
             self._w_at = -1
 
+    def _w_number(self) -> None:
+        """The cells know their row; after rows moved."""
+        for r, row in enumerate(self._w_rows):
+            for item in row.values():
+                item._w_row = r
+
     def insertRow(self, row) -> None:
         self._w_rows.insert(row, {})
+        if row < len(self._w_rows) - 1:
+            self._w_number()
 
     def item(self, row, column):
         return self._w_rows[row].get(column) if 0 <= row < len(self._w_rows) else None
 
     def setItem(self, row, column, item) -> None:
+        item._w_list, item._w_row, item._w_column = self, row, column
         self._w_rows[row][column] = item
 
     def cellWidget(self, _row, _column):
@@ -1197,10 +1530,8 @@ class QTableWidget(QAbstractItemView):
     def horizontalHeader(self) -> QHeaderView:
         return self._w_header
 
-    verticalHeader = horizontalHeader
-
-    def isColumnHidden(self, _column) -> bool:
-        return False
+    def verticalHeader(self) -> QHeaderView:
+        return self._w_side
 
     def isRowHidden(self, row) -> bool:
         return row in self._w_hidden_rows
@@ -1216,6 +1547,7 @@ class QTableWidget(QAbstractItemView):
         if on:
             blank = QTableWidgetItem()
             self._w_rows.sort(key=lambda row: row.get(0, blank), reverse=True)
+            self._w_number()
 
     # the chosen rows
 
@@ -1234,6 +1566,13 @@ class QTableWidget(QAbstractItemView):
     def selectRow(self, row) -> None:
         self.setCurrentCell(row)
 
+    def select_rows(self, rows) -> None:
+        """The user's choice in the window."""
+        self._w_select(set(rows))
+
+    def clearSelection(self) -> None:
+        self._w_select(set())
+
     def selectionModel(self):
         return self
 
@@ -1246,7 +1585,12 @@ class QTableWidget(QAbstractItemView):
 open_dialogs: list = []  # the last one is on top and takes the input
 
 
+@_quiet("setModal")
 class QDialog(QWidget):
+    class DialogCode(enum.IntEnum):
+        Rejected = 0
+        Accepted = 1
+
     def __init__(self, parent=None):
         super().__init__()
         self._w_waiting = None
@@ -1285,6 +1629,82 @@ class QDialog(QWidget):
         pass
 
 
+class QAction(QObject):
+    triggered = Signal(bool)
+
+    def __init__(self, text="", parent=None, menu=None, line=False):
+        super().__init__(parent)
+        self._w_text = str(text)
+        self._w_menu, self._w_line = menu, line
+        self._w_enabled = True
+        self._w_checkable = self._w_checked = False
+
+    def text(self) -> str:
+        return self._w_text
+
+    def menu(self):
+        return self._w_menu
+
+    def isSeparator(self) -> bool:
+        return self._w_line
+
+    def isVisible(self) -> bool:
+        return True
+
+    def isEnabled(self) -> bool:
+        return self._w_menu.isEnabled() if self._w_menu is not None else self._w_enabled
+
+    def setEnabled(self, on) -> None:
+        self._w_enabled = bool(on)
+
+    def isCheckable(self) -> bool:
+        return self._w_checkable
+
+    def setCheckable(self, on) -> None:
+        self._w_checkable = bool(on)
+
+    def isChecked(self) -> bool:
+        return self._w_checked
+
+    def setChecked(self, on) -> None:
+        self._w_checked = bool(on)
+
+    def trigger(self) -> None:
+        if self.isEnabled():
+            self._w_checked = self._w_checkable and not self._w_checked
+            self.triggered.emit(self._w_checked)
+
+
+class QMenu(QDialog):
+    """Open until something is chosen or it is closed."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._w_actions: list = []
+
+    def actions(self) -> list:
+        return list(self._w_actions)
+
+    def addAction(self, action) -> QAction:
+        self._w_actions.append(action)
+        return action
+
+    def addSeparator(self) -> None:
+        self._w_actions.append(QAction(line=True))
+
+    def addMenu(self, title):
+        inner = QMenu()
+        self._w_actions.append(QAction(title, menu=inner))
+        return inner
+
+    def exec(self, _at=None):
+        return super().exec()
+
+    def choose(self, action) -> None:
+        self.close()
+        action.trigger()
+
+
 class QMessageBox(QDialog):
     class Icon(enum.Enum):
         NoIcon = 0
@@ -1298,10 +1718,19 @@ class QMessageBox(QDialog):
         Ok = 0x400
         Yes = 0x4000
         No = 0x10000
+        Close = 0x200000
         Cancel = 0x400000
 
+    class ButtonRole(enum.Enum):
+        AcceptRole = 0
+        RejectRole = 1
+        DestructiveRole = 2
+        ActionRole = 3
+        YesRole = 5
+        NoRole = 6
+
     _w_WORDS = {StandardButton.Ok: "OK", StandardButton.Yes: "Yes", StandardButton.No: "No",
-              StandardButton.Cancel: "Cancel"}
+                StandardButton.Close: "Close", StandardButton.Cancel: "Cancel"}
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -1310,7 +1739,10 @@ class QMessageBox(QDialog):
         self._w_format = Qt.TextFormat.AutoText
         self._w_buttons: dict = {}
         self._w_default = self._w_checkbox = None
+        self._w_own: list = []  # [button, role] with words of their own
+        self._w_clicked = None
         self.setStandardButtons(self.StandardButton.Ok)
+        self._w_untouched = True  # OK is only there while no button was added
 
     def icon(self):
         return self._w_icon
@@ -1346,17 +1778,39 @@ class QMessageBox(QDialog):
         for old in self._w_buttons.values():
             old.setParent(None)
         self._w_buttons = {}
-        for which, words in self._w_WORDS.items():
+        self._w_untouched = False
+        for which in self._w_WORDS:
             if wanted & which:
-                button = QPushButton(words, self)
-                button.clicked.connect(lambda _on, w=which: self.done(w))
-                self._w_buttons[which] = button
+                self._w_add_standard(which)
+
+    def _w_add_standard(self, which) -> QPushButton:
+        button = self._w_buttons[which] = QPushButton(self._w_WORDS[which], self)
+        button.clicked.connect(lambda _on: self._w_pressed(button, which))
+        return button
+
+    def _w_pressed(self, button, result) -> None:
+        self._w_clicked = button
+        self.done(result)
+
+    def addButton(self, what, role=None) -> QPushButton:
+        """One of the standard buttons, or (words, role)."""
+        if self._w_untouched:
+            self.setStandardButtons(self.StandardButton.NoButton)
+        if isinstance(what, self.StandardButton):
+            return self._w_add_standard(what)
+        button = QPushButton(what, self)
+        self._w_own.append((button, role))
+        button.clicked.connect(lambda _on: self._w_pressed(button, 0))
+        return button
+
+    def clickedButton(self):
+        return self._w_clicked
 
     def button(self, which):
         return self._w_buttons.get(which)
 
     def buttons(self) -> list:
-        return list(self._w_buttons.values())
+        return [b for b, _role in self._w_own] + list(self._w_buttons.values())
 
     def defaultButton(self):
         return self._w_default
@@ -1373,8 +1827,10 @@ class QMessageBox(QDialog):
 
     def close(self) -> None:
         """Without an answer: the careful one."""
-        b = self.StandardButton
-        self.done(next((w for w in (b.Cancel, b.No, b.Ok) if w in self._w_buttons), b.NoButton))
+        b, r = self.StandardButton, self.ButtonRole
+        which = next((w for w in (b.Cancel, b.No, b.Close, b.Ok) if w in self._w_buttons), b.NoButton)
+        own = [button for role in (r.RejectRole, r.NoRole) for button, its in self._w_own if its is role]
+        self._w_pressed(self._w_buttons.get(which) or next(iter(own), None), which)
 
     reject = close
 
@@ -1442,6 +1898,26 @@ class QInputDialog(QDialog):
         return (dialog.box.text(), True) if dialog.exec() else ("", False)
 
 
+class QDialogButtonBox(QWidget):
+    """OK and Cancel at the bottom of a dialog."""
+
+    StandardButton = QMessageBox.StandardButton
+    accepted = Signal()
+    rejected = Signal()
+
+    def __init__(self, wanted, parent=None):
+        super().__init__(parent)
+        row = QHBoxLayout(self)
+        row.addStretch()
+        for which, said in ((self.StandardButton.Ok, self.accepted), (self.StandardButton.Cancel, self.rejected)):
+            if wanted & which:
+                button = QPushButton(QMessageBox._w_WORDS[which])
+                button.clicked.connect(lambda _on, said=said: said.emit())
+                row.addWidget(button)
+
+
+copy_text = None  # set by the front end: put a text on the clipboard
+small_picture = None  # set by the front end: (data, size) -> (width, height, RGBA) or None; any thread
 open_url = None  # set by the front end: open an address in the browser
 pick = None  # set by the front end: (mode, title, start, filters) -> [paths]
 
@@ -1473,27 +1949,37 @@ class _WorkerSignals:
 
 
 class Worker:
-    """Runs ``fn`` on a thread; the result arrives on the main thread."""
+    """Runs ``fn`` on a thread; the result arrives on the main thread, or with
+    ``emit_signals=False`` is left in ``result`` / ``error_msg`` once ``done``."""
 
-    def __init__(self, fn, *args, **kwargs):
+    def __init__(self, fn, *args, emit_result=True, emit_signals=True, **kwargs):
         self.fn, self.args, self.kwargs = fn, args, kwargs
+        self.emit_result, self.emit_signals = emit_result, emit_signals
+        self.result = self.error_msg = None
+        self.done = False
         self.signals = _WorkerSignals()
 
     def _w_work(self):
         return self.fn(*self.args, **self.kwargs)
 
     def run(self) -> None:
-        self.signals.started.emit()
+        if self.emit_signals:
+            self.signals.started.emit()
         try:
-            result = self._w_work()
+            self.result = self._w_work()
         except Exception as e:
             log.debug("[GUI] background work failed", exc_info=True)
-            self.signals.error.emit(str(e))
+            self.error_msg = str(e)
         except BaseException as e:  # a sys.exit() inside must not go unnoticed
             log.debug("[GUI] background work ended", exc_info=True)
-            self.signals.error.emit(f"{type(e).__name__}: {e}")
+            self.error_msg = f"{type(e).__name__}: {e}"
+        self.done = True
+        if not self.emit_signals:
+            return
+        if self.error_msg is not None:
+            self.signals.error.emit(self.error_msg)
         else:
-            self.signals.finished.emit(result)
+            self.signals.finished.emit(self.result if self.emit_result else True)
 
 
 class AsyncWorker(Worker):
@@ -1503,16 +1989,47 @@ class AsyncWorker(Worker):
         return asyncio.run(self.fn(*self.args, **self.kwargs))
 
 
+class QRunnable:
+    def setAutoDelete(self, _on) -> None:
+        pass
+
+
 class QThreadPool:
     _w_one = None
+
+    def __init__(self):
+        self._w_lock = threading.Lock()
+        self._w_most = 0  # threads at once; 0 = one for each job
+        self._w_busy = 0
+        self._w_jobs: deque = deque()
 
     @classmethod
     def globalInstance(cls):
         cls._w_one = cls._w_one or cls()
         return cls._w_one
 
+    def setMaxThreadCount(self, most) -> None:
+        self._w_most = int(most)
+
     def start(self, worker) -> None:
-        threading.Thread(target=worker.run, name="gui-worker", daemon=True).start()
+        with self._w_lock:
+            self._w_jobs.append(worker)
+            if self._w_most and self._w_busy >= self._w_most:
+                return  # a running thread takes it
+            self._w_busy += 1
+        threading.Thread(target=self._w_work, name="gui-worker", daemon=True).start()
+
+    def _w_work(self) -> None:
+        while True:
+            with self._w_lock:
+                if not self._w_jobs:
+                    self._w_busy -= 1
+                    return
+                worker = self._w_jobs.popleft()
+            try:
+                worker.run()
+            except Exception:
+                log.debug("[GUI] background work failed", exc_info=True)
 
 
 class QProcessEnvironment:
@@ -1603,8 +2120,10 @@ def stop_programs() -> None:
 
 # --- helpers the pages use -------------------------------------------------------------
 
-def apply_font(*_args, **_kwargs) -> None:
-    pass
+def apply_font(w, _family="", size=0, *_args, **_kwargs) -> None:
+    """Only whether it is a heading matters to the Rust window."""
+    if size >= 15 and isinstance(w, QLabel):
+        w.setProperty("heading", True)
 
 
 def style_page_title(label, *_args) -> None:

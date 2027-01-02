@@ -2,23 +2,24 @@
 
 from __future__ import annotations
 
-from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtGui import QColor, QFont
-from PyQt6.QtWidgets import (
+from ofscraper.gui.styles import c
+from ofscraper.gui.toolkit import (
+    apply_font,
+    QColor,
     QComboBox,
     QDialog,
+    QFont,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QMessageBox,
+    Qt,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
+    Signal,
+    StyledButton,
 )
-
-from ofscraper.gui.utils.ui_scale import apply_font
-from ofscraper.gui.styles import c
-from ofscraper.gui.widgets.styled_button import StyledButton
 from ofscraper.gui.utils.scrape_history import (
     clear_history,
     delete_entry,
@@ -35,7 +36,7 @@ from ofscraper.gui.utils.scrape_history import (
 class HistoryDialog(QDialog):
     """Table browser for scrape_history.json entries."""
 
-    rerun_requested = pyqtSignal(dict)
+    rerun_requested = Signal(dict)
 
     def __init__(self, parent=None):
         super().__init__(parent)

@@ -1,11 +1,15 @@
 import logging
 
-from PyQt6.QtCore import Qt
-from PyQt6.QtGui import QFont
-from PyQt6.QtWidgets import (
+from ofscraper.gui.signals import app_signals
+from ofscraper.gui.styles import c
+from ofscraper.gui.core.loop import Timer, call_later
+from ofscraper.gui.toolkit import (
+    apply_font,
     QCheckBox,
     QComboBox,
+    QDate,
     QDoubleSpinBox,
+    QFont,
     QFrame,
     QGridLayout,
     QGroupBox,
@@ -14,19 +18,18 @@ from PyQt6.QtWidgets import (
     QMessageBox,
     QProgressBar,
     QScrollArea,
+    Qt,
+    QThreadPool,
     QToolButton,
     QVBoxLayout,
     QWidget,
+    style_page_title,
+    StyledButton,
+    Worker,
 )
-
-from ofscraper.gui.signals import app_signals
-from ofscraper.gui.utils.ui_scale import apply_font, style_page_title
-from ofscraper.gui.styles import c
 from ofscraper.gui.utils.group_layout import compact_group, tune_group_layout
 from ofscraper.gui.utils.gui_settings import load_gui_settings, save_gui_settings
-from ofscraper.gui.utils.thread_worker import Worker
 from ofscraper.gui.widgets.sidebar import FilterSidebar
-from ofscraper.gui.widgets.styled_button import StyledButton
 import ofscraper.utils.config.data as config_data
 
 log = logging.getLogger("shared")
@@ -798,7 +801,6 @@ class AreaSelectorPage(QWidget):
             fs = self.filter_sidebar
             _rel_units = ("hours ago", "days ago", "weeks ago", "months ago")
             try:
-                from PyQt6.QtCore import QDate
                 if "after_mode" in gs and gs["after_mode"] in ("Fixed date", "Relative"):
                     fs.after_mode_combo.setCurrentText(gs["after_mode"])
                 if "after_date" in gs:
@@ -951,7 +953,6 @@ class AreaSelectorPage(QWidget):
             self.notify_finished_check.setChecked(True)
             self.sound_check.setChecked(False)
             # Date filter
-            from PyQt6.QtCore import QDate
             fs = self.filter_sidebar
             fs.after_mode_combo.setCurrentText("Fixed date")
             fs.min_date.blockSignals(True)
@@ -1452,12 +1453,8 @@ class AreaSelectorPage(QWidget):
         self._stop_models_poll()
         # No cross-thread Qt signals — poll worker.done from a main-thread timer.
         self._models_worker = Worker(_job, emit_signals=False)
-        from PyQt6.QtCore import QThreadPool, QTimer
-
         if self._models_poll_timer is None:
-            self._models_poll_timer = QTimer(self)
-            self._models_poll_timer.setInterval(50)
-            self._models_poll_timer.timeout.connect(self._poll_models_worker)
+            self._models_poll_timer = Timer(50, self._poll_models_worker)
 
         try:
             from ofscraper.gui.utils.crash_diagnostics import breadcrumb
@@ -1496,9 +1493,7 @@ class AreaSelectorPage(QWidget):
         except Exception:
             pass
 
-        from PyQt6.QtCore import QTimer
-
-        QTimer.singleShot(150, lambda g=load_gen: self._finish_models_load(g))
+        call_later(150, lambda g=load_gen: self._finish_models_load(g))
 
     def _finish_models_load(self, load_gen=None):
         try:
@@ -1537,7 +1532,6 @@ class AreaSelectorPage(QWidget):
             self._on_models_error(err, load_gen)
             return
 
-        from PyQt6.QtCore import QTimer
         from ofscraper.gui.utils.model_fetch import dicts_to_models
 
         def _build_and_apply():
@@ -1559,7 +1553,7 @@ class AreaSelectorPage(QWidget):
                 pass
             self._apply_models_loaded(models, load_gen)
 
-        QTimer.singleShot(0, _build_and_apply)
+        call_later(0, _build_and_apply)
 
     def _apply_models_loaded(self, models, load_gen=None):
         if load_gen is not None and load_gen != getattr(self, "_models_load_gen", None):
@@ -1654,8 +1648,6 @@ class AreaSelectorPage(QWidget):
         self._sync_load_all_button()
         self.next_btn.setEnabled(False)
 
-        from PyQt6.QtCore import QTimer
-
         def _show():
             if not self._widget_alive():
                 return
@@ -1711,50 +1703,23 @@ class AreaSelectorPage(QWidget):
             elif clicked == help_btn:
                 self._go_to_auth_help()
 
-        QTimer.singleShot(0, _show)
+        call_later(0, _show)
 
     def _go_to_advanced_config_field(self, field_key: str):
         """Navigate to Configuration → Advanced and focus a field by key."""
-        from PyQt6.QtCore import QTimer
-        from PyQt6.QtWidgets import QApplication
-
         app_signals.navigate_to_page.emit("config")
 
         def _focus_field():
-            try:
-                for w in QApplication.topLevelWidgets():
-                    pages = getattr(w, "_pages", None)
-                    if pages and "config" in pages:
-                        cfg_page = pages["config"]
-                        if hasattr(cfg_page, "go_to_config_field"):
-                            cfg_page.go_to_config_field("Advanced", field_key)
-                        break
-            except Exception:
-                pass
+            cfg_page = (getattr(self.window(), "_pages", None) or {}).get("config")
+            if hasattr(cfg_page, "go_to_config_field"):
+                cfg_page.go_to_config_field("Advanced", field_key)
 
-        # Defer by one event-loop tick so the page switch renders first.
-        QTimer.singleShot(100, _focus_field)
+        # once the page switch has been drawn
+        call_later(100, _focus_field)
 
     def _go_to_auth_help(self):
-        """Navigate to Help / README and scroll to the Auth Issues section."""
-        from PyQt6.QtCore import QTimer
-        from PyQt6.QtWidgets import QApplication
-
-        app_signals.navigate_to_page.emit("help")
-
-        def _scroll_to_anchor():
-            try:
-                for w in QApplication.topLevelWidgets():
-                    pages = getattr(w, "_pages", None)
-                    if pages and "help" in pages:
-                        help_page = pages["help"]
-                        if hasattr(help_page, "scroll_to_anchor"):
-                            help_page.scroll_to_anchor("auth-issues")
-                        break
-            except Exception:
-                pass
-
-        QTimer.singleShot(200, _scroll_to_anchor)
+        """Help / README at the Auth Issues section."""
+        app_signals.help_anchor_requested.emit("auth-issues")
 
     def _update_available_areas(self):
         is_check = bool(self._current_actions & _CHECK_MODES)

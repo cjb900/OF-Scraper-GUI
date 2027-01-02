@@ -1,13 +1,21 @@
 import logging
-
 import os
 import subprocess as _subprocess
 import sys as _sys
+from pathlib import Path
 
-from PyQt6.QtCore import QEvent, Qt, QTimer, QUrl, pyqtSlot
-from PyQt6.QtGui import QDesktopServices, QFont
-from PyQt6.QtWidgets import (
+from ofscraper.gui.signals import app_signals
+from ofscraper.gui.utils.ui_scale import scale_px
+from ofscraper.gui.styles import c
+from ofscraper.gui import toolkit as tk
+from ofscraper.gui.core.loop import Timer, call_later
+from ofscraper.gui.toolkit import (
+    apply_font,
+    FlowLayout,
+    open_url,
+    pyqtSlot,
     QFileDialog,
+    QFont,
     QFrame,
     QGridLayout,
     QHBoxLayout,
@@ -16,22 +24,17 @@ from PyQt6.QtWidgets import (
     QScrollArea,
     QSizePolicy,
     QSplitter,
-    QTabWidget,
+    Qt,
     QToolButton,
     QVBoxLayout,
     QWidget,
+    StyledButton,
 )
-
-from ofscraper.gui.signals import app_signals
-from ofscraper.gui.utils.ui_scale import apply_font, scale_px
-from ofscraper.gui.styles import c
 from ofscraper.gui.widgets.console_log import ConsoleLogWidget
 from ofscraper.gui.widgets.data_table import MediaDataTable
-from ofscraper.gui.widgets.flow_layout import FlowLayout
 from ofscraper.gui.widgets.model_badge_bar import ModelBadgeBar
 from ofscraper.gui.widgets.sidebar import FilterSidebar
 from ofscraper.gui.widgets.status_strip import StatusStrip
-from ofscraper.gui.widgets.styled_button import StyledButton
 
 
 def _defer_daemon_table() -> bool:
@@ -462,10 +465,7 @@ class TablePage(QWidget):
         # Default similar to the old fixed ~220px console.
         self._vertical_splitter.setSizes([520, _DEFAULT_CONSOLE_HEIGHT])
         self._vertical_splitter.splitterMoved.connect(self._on_console_splitter_moved)
-        self._console_save_timer = QTimer(self)
-        self._console_save_timer.setSingleShot(True)
-        self._console_save_timer.setInterval(1000)  # save ~1s after drag settles
-        self._console_save_timer.timeout.connect(self._persist_console_height)
+        self._console_save_timer = Timer(1000, self._persist_console_height, once=True)  # once a drag settles
         self._pending_console_height = None
         self._console_restore_scheduled = False
         # Double-click the handle to restore the default console height.
@@ -486,10 +486,7 @@ class TablePage(QWidget):
         content_splitter.setStretchFactor(1, 1)
         content_splitter.setSizes([self._filters_min_width(), 1040])
         content_splitter.splitterMoved.connect(self._on_filters_splitter_moved)
-        self._filters_save_timer = QTimer(self)
-        self._filters_save_timer.setSingleShot(True)
-        self._filters_save_timer.setInterval(1000)
-        self._filters_save_timer.timeout.connect(self._persist_filters_width)
+        self._filters_save_timer = Timer(1000, self._persist_filters_width, once=True)
         self._pending_filters_width = None
 
         layout.addWidget(content_splitter)
@@ -506,7 +503,7 @@ class TablePage(QWidget):
         self._refresh_empty_guide()
         # Construction-time restore often runs before the stack gives us a real
         # height; showEvent re-applies when the scrape page is actually shown.
-        QTimer.singleShot(0, self._restore_console_splitter)
+        call_later(0, self._restore_console_splitter)
 
     def _apply_empty_guide_theme(self):
         """Theme the empty-table guidance label."""
@@ -763,8 +760,8 @@ class TablePage(QWidget):
         # (Construction-time restore often sees height=0 while still on another stack page.)
         if not self._console_restore_scheduled:
             self._console_restore_scheduled = True
-            QTimer.singleShot(0, self._restore_console_splitter_after_show)
-            QTimer.singleShot(120, self._restore_console_splitter_after_show)
+            call_later(0, self._restore_console_splitter_after_show)
+            call_later(120, self._restore_console_splitter_after_show)
 
     def hideEvent(self, event):
         # Don't lose a drag that hasn't hit the debounce yet.
@@ -786,8 +783,6 @@ class TablePage(QWidget):
         """Narrowest Filters panel that still shows every row in full."""
         need = _FILTERS_MIN_WIDTH
         try:
-            from PyQt6.QtWidgets import QScrollArea
-
             scroll = self.sidebar.findChild(QScrollArea)
             inner = scroll.widget() if scroll is not None else None
             if inner is not None:
@@ -917,7 +912,7 @@ class TablePage(QWidget):
             handle is not None
             and obj is handle
             and event is not None
-            and event.type() == QEvent.Type.MouseButtonDblClick
+            and event.type() == tk.QEvent.Type.MouseButtonDblClick
         ):
             self._reset_console_splitter_default()
             return True
@@ -1835,13 +1830,11 @@ class TablePage(QWidget):
             from ofscraper.gui.utils.window_registry import get_open, register
 
             existing = get_open("failure_summary")
-            if existing is not None:
-                try:
-                    existing.raise_()
-                    existing.activateWindow()
-                    return
-                except RuntimeError:
-                    pass
+            # a closed one is still known here: it belongs to this page
+            if existing is not None and existing.isVisible():
+                existing.raise_()
+                existing.activateWindow()
+                return
 
             dlg = FailureSummaryDialog(
                 failures,
@@ -2115,7 +2108,7 @@ class TablePage(QWidget):
             )
             return
 
-        QDesktopServices.openUrl(QUrl.fromLocalFile(folder))
+        open_url(Path(folder).absolute().as_uri())
 
     def _on_cancel_scrape_clicked(self):
         """Dedicated Cancel control — cooperative stop with Cancelling UI state."""

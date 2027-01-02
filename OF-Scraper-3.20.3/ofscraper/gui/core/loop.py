@@ -23,6 +23,14 @@ def on_main_thread() -> bool:
     return threading.current_thread() is threading.main_thread()
 
 
+def object_gone(obj) -> bool:
+    """Whether ``obj`` is a control that was deleted, by Qt or from a plain page."""
+    sip = sys.modules.get("PyQt6.sip")
+    if sip is not None and isinstance(obj, sip.simplewrapper):
+        return sip.isdeleted(obj)
+    return getattr(obj, "_w_deleted", False) is True
+
+
 def report_exception() -> None:
     """An error in a callback: say so and go on, as Qt does with a slot's."""
     try:
@@ -49,6 +57,8 @@ class Handle:
         if self.cancelled or fn is None:
             return
         self.fn = None
+        if object_gone(getattr(fn, "__self__", None)):
+            return  # as Qt's own timers do
         try:
             fn()
         except Exception:
@@ -174,9 +184,11 @@ def on_quit(fn) -> None:
 
 
 class Timer:
-    """Calls ``fn`` on the main thread every ``ms`` milliseconds until stopped."""
+    """Calls ``fn`` on the main thread every ``ms`` milliseconds until stopped,
+    or only the first time (``once``; starting it again starts the wait again)."""
 
-    def __init__(self, ms: float, fn):
+    def __init__(self, ms: float, fn, once: bool = False):
+        self._once = once
         self._ms = max(1, int(ms))
         self._fn = fn
         self._next = None
@@ -197,6 +209,9 @@ class Timer:
             handle.cancel()
 
     def _tick(self) -> None:
+        if object_gone(getattr(self._fn, "__self__", None)):
+            self._next = None
+            return
         # the next one first, so a callback can stop the timer
-        self._next = call_later(self._ms, self._tick)
+        self._next = None if self._once else call_later(self._ms, self._tick)
         self._fn()

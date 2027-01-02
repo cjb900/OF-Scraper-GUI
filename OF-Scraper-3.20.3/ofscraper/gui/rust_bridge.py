@@ -138,6 +138,20 @@ def _pictures(html: str) -> dict:
     return found
 
 
+def _small_picture(data, size):
+    """(width, height, RGBA) of a downloaded picture made to fit ``size``, or
+    None if it isn't one. Any thread: a QImage needs no window."""
+    from PyQt6.QtGui import QImage
+
+    image = QImage()
+    image.loadFromData(data)
+    if image.isNull():
+        return None
+    image = image.scaled(size, size, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    image = image.convertToFormat(QImage.Format.Format_RGBA8888)
+    return image.width(), image.height(), image.constBits().asstring(image.sizeInBytes())
+
+
 def _menu_actions(menu) -> list:
     """[heading or None, action] of a menu, with its submenus' choices in place."""
     found = []
@@ -294,15 +308,15 @@ class RustBridge(QObject):
         self.window = window
         self.link = _Link(self, address)
         self.link.received.connect(self._on_message)
-        self.describe = Describer({
+        self.describe = Describer()
+        # the pages that are plain objects; their own numbers, so none is used twice
+        self.plain = describe.Describer(widgets, {
             "MediaDataTable": self._media_node,
             "ConsoleLogWidget": lambda w, n: {"t": "console"},
             "StatusStrip": lambda w, n: {"t": "strip"},
             "ModelBadgeBar": lambda w, n: {"t": "badges"},
-        })
-        # the pages that are plain objects; their own numbers, so none is used twice
-        self.plain = describe.Describer(widgets, first=PLAIN_IDS)
-        self.describe.skip.append(window.model_page._model_list_header)
+        }, first=PLAIN_IDS)
+        self.plain.skip.append(window.model_page._model_list_header)
         self._last: dict = {}
         self._events: list = []
         self._latest: dict = {}
@@ -452,10 +466,7 @@ class RustBridge(QObject):
             self._cells[(item.row(), item.column())] = None
 
     def _on_table(self, table, message):
-        """The user's clicks in the native table, done by the Qt one."""
-        from PyQt6.QtCore import QItemSelection, QItemSelectionModel
-        from PyQt6.QtGui import QCursor
-
+        """The user's clicks in the native table, done by the page's own."""
         from ofscraper.gui.widgets.data_table import COLUMNS
 
         kind, column = message.get("do"), int(message.get("col", 0))
@@ -469,24 +480,23 @@ class RustBridge(QObject):
                 self._sorting = False
             return
         if kind == "columns":
-            table.open_header_menu(column, QCursor.pos())
+            table.open_header_menu(column, None)
             return
         row = int(message.get("row", -1))
         media = table.item(row, COLUMNS.index("Media_ID"))
         if media is None or media.text() != message.get("media"):
             return  # the rows changed while the click was on its way
-        picked, last = QItemSelection(), table.rowCount() - 1
+        picked, last = set(), table.rowCount() - 1
         for first, end in message.get("rows") or [[row, row]]:
             if 0 <= first <= end <= last:
-                picked.select(table.model().index(first, 0), table.model().index(end, 0))
-        flags = QItemSelectionModel.SelectionFlag
-        table.selectionModel().select(picked, flags.ClearAndSelect | flags.Rows)
+                picked.update(range(first, end + 1))
+        table.select_rows(picked)
         if kind == "click":
             table._on_cell_clicked(row, column)
         elif kind == "toggle":
             table.toggle_selected_cart()
         elif kind == "menu":
-            table.open_cell_menu(table.item(row, column) or media, QCursor.pos())
+            table.open_cell_menu(table.item(row, column) or media, None)
 
     # --- the height of the log
 
@@ -524,7 +534,7 @@ class RustBridge(QObject):
         node = {"t": "media", "id": number, "heads": list(COLUMNS),
                 "hidden": [c for c in range(w.columnCount()) if w.isColumnHidden(c)]}
         if self._sorted:
-            node["sort"] = [w._sort_column, w._sort_order == Qt.SortOrder.DescendingOrder]
+            node["sort"] = [w._sort_column, w._sort_order == widgets.Qt.SortOrder.DescendingOrder]
         return node
 
     def _send_rows(self):
@@ -561,15 +571,15 @@ class RustBridge(QObject):
             it = page.model_list.item(i)
             if it.isHidden():
                 continue
-            name = it.data(Qt.ItemDataRole.UserRole)
+            name = it.data(widgets.Qt.ItemDataRole.UserRole)
             model = page._all_models.get(name)
             items.append([
                 i, mask_username(str(name)) or str(name),
                 str(getattr(model, "subscribed_string", "") or ""),
                 str(getattr(model, "final_current_price", 0) or 0),
-                it.checkState() == Qt.CheckState.Checked,
+                it.checkState() == widgets.Qt.CheckState.Checked,
             ])
-        node = {"t": "creators", "id": self.describe.ident(page.model_list), "items": items}
+        node = {"t": "creators", "id": self.plain.ident(page.model_list), "items": items}
         if self._faces_shown():
             node["faces"] = 1
         return node
@@ -585,17 +595,12 @@ class RustBridge(QObject):
             return
         import base64
 
-        from PyQt6.QtGui import QImage
-
         cache = self.window.model_page._avatar_cache
         faces = []
         for name in [n for n in cache if n not in self._faces_sent][:FACES_AT_ONCE]:
             self._faces_sent.add(name)
-            image = cache[name].pixmap(40, 40).toImage().convertToFormat(QImage.Format.Format_RGBA8888)
-            if image.isNull():
-                continue
-            data = image.constBits().asstring(image.sizeInBytes())
-            faces.append([name, image.width(), image.height(), base64.b64encode(data).decode("ascii")])
+            width, height, data = cache[name]
+            faces.append([name, width, height, base64.b64encode(data).decode("ascii")])
         if faces:
             self.link.send({"e": "faces", "faces": faces})
 
@@ -610,14 +615,14 @@ class RustBridge(QObject):
 
     def _page(self):
         w = self.window
-        if w.stack.currentWidget() is not w.scraper_stack:
-            view = w.current_view()
-            if view is not None:
-                return self.plain.widget(view)
+        view = w.current_view()
+        if view is None:
             return self.describe.widget(w.stack.currentWidget())
+        if view is not w.scraper_stack:
+            return self.plain.widget(view)
         page = w.scraper_stack.currentWidget()
         if page is w.table_page:
-            d = self.describe
+            d = self.plain
             buttons = [
                 page.start_scraping_btn, page.cancel_scrape_btn, page.stop_daemon_btn,
                 page.new_scrape_btn, page.open_folder_btn, page.history_btn, page.export_csv_btn,
@@ -638,12 +643,12 @@ class RustBridge(QObject):
                 "cancelling": bool(page._cancelling),
             }
         if page is w.model_page:
-            self.describe.custom["QListWidget"] = lambda lw, n: self._creators_node()
+            self.plain.custom["QListWidget"] = lambda lw, n: self._creators_node()
             try:
-                return self.describe.widget(page)
+                return self.plain.widget(page)
             finally:
-                self.describe.custom.pop("QListWidget", None)
-        return self.describe.widget(page)
+                self.plain.custom.pop("QListWidget", None)
+        return self.plain.widget(page)
 
     def _dialogs(self):
         found = []
@@ -664,7 +669,10 @@ class RustBridge(QObject):
             # the one that takes input goes on top
             number = modal.property("_rust_id")
             found.sort(key=lambda n: (n["t"] == "menu", n["id"] == number))
-        return found + [self.plain.dialog(d) for d in widgets.open_dialogs]
+        return found + [
+            {"t": "menu", "id": self.plain.ident(d), "items": _menu_items(d)} if isinstance(d, widgets.QMenu)
+            else self.plain.dialog(d) for d in widgets.open_dialogs
+        ]
 
     def _frame(self):
         w = self.window
@@ -777,7 +785,7 @@ class RustBridge(QObject):
         from ofscraper.gui.site_context import profile_url
 
         item = creators.item(int(row)) if row is not None else None
-        name = item.data(Qt.ItemDataRole.UserRole) if item is not None else None
+        name = item.data(widgets.Qt.ItemDataRole.UserRole) if item is not None else None
         if name and self._faces_shown():
             QDesktopServices.openUrl(QUrl(profile_url(name)))
 
@@ -811,6 +819,9 @@ class RustBridge(QObject):
             menu.close()
             return
         group, action = actions[number]
+        if isinstance(menu, widgets.QMenu):
+            menu.choose(action)
+            return
         if group:  # in a submenu
             menu.close()
             action.trigger()
@@ -858,6 +869,7 @@ class RustBridge(QObject):
         def set_text(_clipboard, text, *a, **k):
             link.send({"e": "copy", "text": str(text or "")})
 
+        widgets.copy_text = lambda text: set_text(None, text)
         QClipboard.setText = set_text
 
     def _install_file_dialogs(self):
@@ -880,6 +892,7 @@ class RustBridge(QObject):
             return True
 
         widgets.pick, widgets.open_url = self._pick, open_url
+        widgets.small_picture = _small_picture
         QFileDialog.getExistingDirectory = staticmethod(folder)
         QFileDialog.getOpenFileName = staticmethod(open_file)
         QFileDialog.getSaveFileName = staticmethod(save_file)

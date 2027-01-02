@@ -7,22 +7,20 @@ from the action page.  Bypasses model and area selection entirely.
 import logging
 import re
 
-from PyQt6.QtCore import Qt
-from PyQt6.QtGui import QFont
-from PyQt6.QtWidgets import (
+from ofscraper.gui import site_context
+from ofscraper.gui.signals import app_signals
+from ofscraper.gui.styles import c
+from ofscraper.gui.toolkit import (
+    apply_font,
+    QFont,
     QHBoxLayout,
     QLabel,
     QMessageBox,
     QPlainTextEdit,
     QVBoxLayout,
     QWidget,
+    StyledButton,
 )
-
-from ofscraper.gui import site_context
-from ofscraper.gui.signals import app_signals
-from ofscraper.gui.utils.ui_scale import apply_font
-from ofscraper.gui.styles import c
-from ofscraper.gui.widgets.styled_button import StyledButton
 
 log = logging.getLogger("shared")
 
@@ -108,8 +106,7 @@ class UrlInputPage(QWidget):
         self.url_input.textChanged.connect(self._update_count)
 
         btn_row = QHBoxLayout()
-        from ofscraper.gui.widgets.styled_button import StyledButton as _SB
-        back_btn = _SB("\u2190 Back")
+        back_btn = StyledButton("\u2190 Back")
         back_btn.clicked.connect(self._on_back)
         btn_row.addWidget(back_btn)
         btn_row.addStretch()

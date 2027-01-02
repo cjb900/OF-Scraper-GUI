@@ -189,7 +189,7 @@ class Describer:
 
     def _control(self, w, number) -> dict | None:
         if isinstance(w, (self.q.QCheckBox, self.q.QRadioButton)):
-            kind = "check" if isinstance(w, self.q.QCheckBox) else "radio"
+            kind = "radio" if isinstance(w, self.q.QRadioButton) else "check"
             return {"t": kind, "id": number, "text": _plain(w.text()), "on": w.isChecked()}
         if isinstance(w, self.q.QAbstractButton):
             text = _plain(w.text())

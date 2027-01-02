@@ -2,28 +2,33 @@ import logging
 import queue
 import re
 
-from PyQt6.QtCore import Qt, QTimer, QUrl, pyqtSignal
-from PyQt6.QtGui import QAction, QColor, QDesktopServices, QFont
-from PyQt6.QtWidgets import (
+from ofscraper.gui import site_context
+from ofscraper.gui.signals import app_signals
+from ofscraper.gui.styles import c
+from ofscraper.gui import toolkit as tk
+from ofscraper.gui.core.loop import Timer
+from ofscraper.gui.toolkit import (
+    apply_font,
+    copy_text,
+    open_url,
+    PLAIN,
     QAbstractItemView,
-    QApplication,
+    QAction,
+    QColor,
+    QFont,
     QHeaderView,
     QMenu,
-    QTableView,
+    Qt,
     QTableWidget,
     QTableWidgetItem,
+    Signal,
 )
+
+log = logging.getLogger("shared")
 
 # Left-edge columns that sticky mode pins (by count).
 _STICKY_COLUMNS = ("Number", "Download_Cart", "UserName")
 _DEFAULT_FROZEN_COUNT = 2
-
-from ofscraper.gui import site_context
-from ofscraper.gui.signals import app_signals
-from ofscraper.gui.utils.ui_scale import apply_font
-from ofscraper.gui.styles import c
-
-log = logging.getLogger("shared")
 
 # Column definitions matching the TUI's ROW_NAMES
 COLUMNS = [
@@ -84,10 +89,10 @@ class MediaDataTable(QTableWidget):
     and communicates with the download queue via signals.
     """
 
-    cell_filter_requested = pyqtSignal(str, str)  # column_name, cell_value
-    cart_count_changed = pyqtSignal(int)  # number of [added] items
+    cell_filter_requested = Signal(str, str)  # column_name, cell_value
+    cart_count_changed = Signal(int)  # number of [added] items
     # the response types in the rows, in first-seen order (filter sidebar)
-    response_types_changed = pyqtSignal(list)
+    response_types_changed = Signal(list)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -107,10 +112,7 @@ class MediaDataTable(QTableWidget):
         # apply_filter() run at scrape completion.  This eliminates N per-model widget
         # rebuilds (each causing a full Xvfb repaint) during a scrape run.
         self._deferred: bool = False
-        self._layout_save_timer = QTimer(self)
-        self._layout_save_timer.setSingleShot(True)
-        self._layout_save_timer.setInterval(500)
-        self._layout_save_timer.timeout.connect(self._persist_column_layout)
+        self._layout_save_timer = Timer(500, self._persist_column_layout, once=True)
         self._applying_column_layout = False
         self._frozen_count = _DEFAULT_FROZEN_COUNT
         self._frozen = None
@@ -118,7 +120,8 @@ class MediaDataTable(QTableWidget):
 
         self._setup_ui()
         self._connect_internal()
-        self._init_frozen_overlay()
+        if not PLAIN:  # the Rust window has no sticky columns
+            self._init_frozen_overlay()
         self._restore_column_layout()
         self._refresh_frozen()
 
@@ -450,7 +453,7 @@ class MediaDataTable(QTableWidget):
 
     def _init_frozen_overlay(self):
         """Qt-style overlay table that keeps the left columns visible while scrolling."""
-        frozen = QTableView(self)
+        frozen = tk.QTableView(self)
         frozen.setObjectName("mediaFrozenColumns")
         frozen.setModel(self.model())
         frozen.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -937,7 +940,7 @@ class MediaDataTable(QTableWidget):
                 f"Cannot open {site_context.site_label()} link — missing post ID or username"
             )
             return
-        QDesktopServices.openUrl(QUrl(url))
+        open_url(url)
         app_signals.status_message.emit(f"Opened {url}")
 
     def _manual_links(self, rows) -> list[str]:
@@ -950,7 +953,7 @@ class MediaDataTable(QTableWidget):
         return list(dict.fromkeys(link for link in links if link))
 
     def _copy_links(self, links):
-        QApplication.clipboard().setText("\n".join(links))
+        copy_text("\n".join(links))
         what = "link" if len(links) == 1 else f"{len(links)} links"
         app_signals.status_message.emit(f"Copied the {what} for a manual download")
 

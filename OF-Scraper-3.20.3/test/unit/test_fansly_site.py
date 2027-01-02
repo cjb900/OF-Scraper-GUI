@@ -445,7 +445,7 @@ def test_table_opens_the_fansly_post(qapp, fansly, monkeypatch):
     from ofscraper.gui.widgets import data_table
 
     opened = []
-    monkeypatch.setattr(data_table.QDesktopServices, "openUrl", lambda url: opened.append(url.toString()))
+    monkeypatch.setattr(data_table, "open_url", opened.append)
     table = SimpleNamespace(_display_data=[{"post_id": "9", "username": "bob", "responsetype": "Timeline"}])
     data_table.MediaDataTable._open_post(table, 0)
     assert opened == ["https://fansly.com/post/9"]

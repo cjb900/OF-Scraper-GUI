@@ -1,18 +1,18 @@
 """Live per-model success/fail badges during a scrape."""
 from __future__ import annotations
 
-from PyQt6.QtCore import Qt, pyqtSlot
-from PyQt6.QtWidgets import (
+from ofscraper.gui.signals import app_signals
+from ofscraper.gui.utils.ui_scale import scale_px
+from ofscraper.gui.styles import c
+from ofscraper.gui.toolkit import (
+    pyqtSlot,
     QHBoxLayout,
     QLabel,
     QScrollArea,
     QSizePolicy,
+    Qt,
     QWidget,
 )
-
-from ofscraper.gui.signals import app_signals
-from ofscraper.gui.utils.ui_scale import scale_px
-from ofscraper.gui.styles import c
 
 _STATUS_PENDING = "pending"
 _STATUS_RUNNING = "running"

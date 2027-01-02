@@ -285,7 +285,7 @@ def apply_sidebar_filters(sidebar, filters: dict | None) -> bool:
     if not isinstance(filters, dict):
         return False
     try:
-        from PyQt6.QtCore import QDate, QTime
+        from ofscraper.gui.toolkit import QDate, QTime
     except Exception:
         return False
 

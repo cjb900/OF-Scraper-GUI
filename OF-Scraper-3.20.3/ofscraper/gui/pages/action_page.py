@@ -1,28 +1,31 @@
 import logging
 
-from PyQt6.QtCore import Qt, QTimer
-from PyQt6.QtGui import QFont
-from PyQt6.QtWidgets import (
+from ofscraper.gui.signals import app_signals
+from ofscraper.gui.styles import c
+from ofscraper.gui.core.loop import Timer
+from ofscraper.gui.toolkit import (
+    apply_font,
     QButtonGroup,
     QCheckBox,
+    QDialog,
+    QDialogButtonBox,
+    QFont,
     QFrame,
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QListWidget,
+    QListWidgetItem,
     QMessageBox,
     QPushButton,
     QRadioButton,
     QScrollArea,
-    QSizePolicy,
-    QSpacerItem,
+    Qt,
     QVBoxLayout,
     QWidget,
+    style_page_title,
+    StyledButton,
 )
-
-from ofscraper.gui.signals import app_signals
-from ofscraper.gui.utils.ui_scale import apply_font, style_page_title
-from ofscraper.gui.styles import c
-from ofscraper.gui.widgets.styled_button import StyledButton
 
 log = logging.getLogger("shared")
 
@@ -552,8 +555,6 @@ class ActionPage(QWidget):
         return sorted(names, key=str.lower)
 
     def _on_paid_all_pick(self):
-        from PyQt6.QtWidgets import QDialog, QDialogButtonBox, QListWidget, QListWidgetItem
-
         current = set(self.get_paid_all_options()["excluded"])
         names = self.known_creator_names()
         # keep names typed by hand in the list too
@@ -653,21 +654,17 @@ class ActionPage(QWidget):
             area_page._start_model_load()
         self._paid_all_pick_btn.setEnabled(False)
         self._paid_all_pick_btn.setText("Loading…")
-        timer = QTimer(self)
-        timer.setInterval(250)
-
         def _check():
             if getattr(area_page, "_models_loading", False):
                 return
             timer.stop()
-            timer.deleteLater()
             self._paid_all_pick_btn.setText("Pick…")
             self._paid_all_pick_btn.setEnabled(True)
             if getattr(area_page, "_models_loaded", False):
                 self._on_paid_all_pick()
             # on failure the Areas page already showed why
 
-        timer.timeout.connect(_check)
+        timer = Timer(250, _check)
         timer.start()
         return True
 

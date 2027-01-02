@@ -1,33 +1,45 @@
 import logging
 
-from PyQt6.QtCore import Qt, QEvent, QObject, QRunnable, QSize, QThreadPool, QTimer, QUrl, pyqtSignal, pyqtSlot
-from PyQt6.QtGui import QDesktopServices, QFont, QIcon, QPixmap
-from PyQt6.QtWidgets import (
+from ofscraper.gui.signals import app_signals
+from ofscraper.gui.utils.ui_scale import scale_px
+from ofscraper.gui.styles import c
+from ofscraper.gui import toolkit as tk
+from ofscraper.gui.core.loop import Timer, call_later
+from ofscraper.gui.toolkit import (
+    apply_font,
+    open_url,
+    PLAIN,
+    pyqtSlot,
     QCheckBox,
     QComboBox,
     QDoubleSpinBox,
-    QFrame,
+    QFont,
     QGridLayout,
     QGroupBox,
     QHBoxLayout,
+    QIcon,
     QLabel,
     QLineEdit,
     QListWidget,
     QListWidgetItem,
     QMessageBox,
+    QObject,
     QPushButton,
+    QRunnable,
+    QSize,
     QSizePolicy,
     QSplitter,
+    Qt,
+    QThreadPool,
     QToolButton,
     QVBoxLayout,
     QWidget,
+    Signal,
+    small_picture,
+    style_page_title,
+    StyledButton,
+    Worker,
 )
-
-from ofscraper.gui.signals import app_signals
-from ofscraper.gui.utils.ui_scale import apply_font, scale_px, style_page_title
-from ofscraper.gui.styles import c
-from ofscraper.gui.utils.thread_worker import Worker
-from ofscraper.gui.widgets.styled_button import StyledButton
 
 log = logging.getLogger("shared")
 
@@ -69,10 +81,8 @@ def _restricted_default() -> int:
     return {"only": 1, "skip": 2}.get(value, 0)
 
 class _AvatarSignals(QObject):
-    """Signals for avatar download tasks (must be a QObject for cross-thread emit)."""
-    # Emits a pre-scaled QImage so the main thread only does a lightweight
-    # QPixmap.fromImage() conversion — all heavy image work stays off the UI thread.
-    loaded = pyqtSignal(str, object)  # model name, scaled QImage
+    # the picture already made small, so the main thread has little left to do
+    loaded = Signal(str, object)  # model name, the picture
 
 
 class _AvatarTask(QRunnable):
@@ -88,22 +98,13 @@ class _AvatarTask(QRunnable):
     def run(self):
         try:
             import urllib.request
-            from PyQt6.QtGui import QImage
             req = urllib.request.Request(
                 self.url, headers={"User-Agent": "Mozilla/5.0"}
             )
             with urllib.request.urlopen(req, timeout=10) as resp:
-                data = resp.read()
-            # QImage is thread-safe; do the heavy load + scale here off the main thread
-            img = QImage()
-            img.loadFromData(data)
-            if not img.isNull():
-                img = img.scaled(
-                    40, 40,
-                    Qt.AspectRatioMode.KeepAspectRatio,
-                    Qt.TransformationMode.SmoothTransformation,
-                )
-                self.signals.loaded.emit(self.name, img)
+                picture = small_picture(resp.read(), 40)
+            if picture is not None:
+                self.signals.loaded.emit(self.name, picture)
         except Exception:
             pass
 
@@ -152,10 +153,7 @@ class ModelSelectorPage(QWidget):
         self._avatar_pool.setMaxThreadCount(4)
         # Batch avatar updates — collect names here, flush every 150 ms
         self._pending_avatar_names: set = set()
-        self._avatar_flush_timer = QTimer()
-        self._avatar_flush_timer.setSingleShot(False)
-        self._avatar_flush_timer.setInterval(150)
-        self._avatar_flush_timer.timeout.connect(self._flush_pending_avatars)
+        self._avatar_flush_timer = Timer(150, self._flush_pending_avatars)
         self._setup_ui()
         self._connect_signals()
 
@@ -253,7 +251,8 @@ class ModelSelectorPage(QWidget):
             f'QListWidget {{ font-family: Consolas, "Courier New", monospace; font-size: {scale_px(11)}pt; }}'
         )
         self.model_list.itemChanged.connect(self._update_count)
-        self.model_list.viewport().installEventFilter(self)
+        if not PLAIN:  # the Rust window tells its clicks apart itself
+            self.model_list.viewport().installEventFilter(self)
 
         self._list_name_width = 28
         self._model_list_header = QLabel("")
@@ -427,7 +426,7 @@ class ModelSelectorPage(QWidget):
         """Row click zones: checkbox (native), avatar (open profile), username (toggle)."""
         if (
             obj is self.model_list.viewport()
-            and event.type() == QEvent.Type.MouseButtonPress
+            and event.type() == tk.QEvent.Type.MouseButtonPress
             and event.button() == Qt.MouseButton.LeftButton
         ):
             item = self.model_list.itemAt(event.pos())
@@ -447,7 +446,7 @@ class ModelSelectorPage(QWidget):
                     if name:
                         from ofscraper.gui import site_context
 
-                        QDesktopServices.openUrl(QUrl(site_context.profile_url(name)))
+                        open_url(site_context.profile_url(name))
                         return True  # consume — open profile, don't toggle
 
                 # Username / label area (and empty space to the right) toggles selection.
@@ -624,12 +623,8 @@ class ModelSelectorPage(QWidget):
             log.warning(f"[GUI] prepare_model_fetch_environment failed: {e}")
 
         self._models_worker = Worker(_job, emit_signals=False)
-        from PyQt6.QtCore import QThreadPool
-
         if self._models_poll_timer is None:
-            self._models_poll_timer = QTimer(self)
-            self._models_poll_timer.setInterval(50)
-            self._models_poll_timer.timeout.connect(self._poll_models_worker)
+            self._models_poll_timer = Timer(50, self._poll_models_worker)
 
         QThreadPool.globalInstance().start(self._models_worker)
         self._models_poll_timer.start()
@@ -655,9 +650,7 @@ class ModelSelectorPage(QWidget):
                 timer.stop()
             except Exception:
                 pass
-        from PyQt6.QtCore import QTimer
-
-        QTimer.singleShot(150, lambda g=load_gen: self._finish_models_load(g))
+        call_later(150, lambda g=load_gen: self._finish_models_load(g))
 
     def _finish_models_load(self, load_gen=None):
         self._models_finish_scheduled = False
@@ -690,14 +683,12 @@ class ModelSelectorPage(QWidget):
             self._on_models_error(handoff["error"], load_gen)
             return
 
-        from PyQt6.QtCore import QTimer
-
         payload = handoff.get("payload")
 
         def _build_and_apply():
             self._apply_models_loaded(dicts_to_models(payload), load_gen)
 
-        QTimer.singleShot(0, _build_and_apply)
+        call_later(0, _build_and_apply)
 
     def _apply_models_loaded(self, models, load_gen=None):
         if load_gen is not None and load_gen != getattr(self, "_models_load_gen", None):
@@ -790,45 +781,19 @@ class ModelSelectorPage(QWidget):
 
     def _go_to_advanced_config_field(self, field_key: str):
         """Navigate to Configuration → Advanced and focus a field by key."""
-        from PyQt6.QtCore import QTimer
-        from PyQt6.QtWidgets import QApplication
-
         app_signals.navigate_to_page.emit("config")
 
         def _focus_field():
-            try:
-                for w in QApplication.topLevelWidgets():
-                    pages = getattr(w, "_pages", None)
-                    if pages and "config" in pages:
-                        cfg_page = pages["config"]
-                        if hasattr(cfg_page, "go_to_config_field"):
-                            cfg_page.go_to_config_field("Advanced", field_key)
-                        break
-            except Exception:
-                pass
+            cfg_page = (getattr(self.window(), "_pages", None) or {}).get("config")
+            if hasattr(cfg_page, "go_to_config_field"):
+                cfg_page.go_to_config_field("Advanced", field_key)
 
-        QTimer.singleShot(100, _focus_field)
+        # once the page switch has been drawn
+        call_later(100, _focus_field)
 
     def _go_to_auth_help(self):
-        """Navigate to Help / README and scroll to the Auth Issues section."""
-        from PyQt6.QtCore import QTimer
-        from PyQt6.QtWidgets import QApplication
-
-        app_signals.navigate_to_page.emit("help")
-
-        def _scroll_to_anchor():
-            try:
-                for w in QApplication.topLevelWidgets():
-                    pages = getattr(w, "_pages", None)
-                    if pages and "help" in pages:
-                        help_page = pages["help"]
-                        if hasattr(help_page, "scroll_to_anchor"):
-                            help_page.scroll_to_anchor("auth-issues")
-                        break
-            except Exception:
-                pass
-
-        QTimer.singleShot(200, _scroll_to_anchor)
+        """Help / README at the Auth Issues section."""
+        app_signals.help_anchor_requested.emit("auth-issues")
 
     def _populate_list(self, names):
         """Populate the list widget with model names and details."""
@@ -895,10 +860,10 @@ class ModelSelectorPage(QWidget):
             privacy_on = False
         if self._show_avatars and not privacy_on:
             self._apply_avatars_to_list()
-            QTimer.singleShot(0, self._sync_model_list_header)
+            call_later(0, self._sync_model_list_header)
         elif privacy_on:
             self._clear_avatars()
-            QTimer.singleShot(0, self._sync_model_list_header)
+            call_later(0, self._sync_model_list_header)
         # Re-apply any active search text (e.g. pre-set by username filter from area page)
         current_text = self.search_input.text()
         if current_text:
@@ -924,8 +889,9 @@ class ModelSelectorPage(QWidget):
         Uses Qt style layout (checkbox + decoration) instead of guessing widths,
         so the header lines up with Username when Show Avatars is on.
         """
-        from PyQt6.QtWidgets import QStyle, QStyleOptionViewItem
-
+        if PLAIN:
+            return 0  # the Rust window has its own columns
+        QStyle, QStyleOptionViewItem = tk.QStyle, tk.QStyleOptionViewItem
         lw = self.model_list
         style = lw.style()
         option = QStyleOptionViewItem()
@@ -1008,7 +974,7 @@ class ModelSelectorPage(QWidget):
                 )
                 self._clear_avatars()
                 self.model_list.setIconSize(QSize(0, 0))
-                QTimer.singleShot(0, self._sync_model_list_header)
+                call_later(0, self._sync_model_list_header)
                 return
         except Exception:
             pass
@@ -1019,7 +985,7 @@ class ModelSelectorPage(QWidget):
             self._clear_avatars()
             self.model_list.setIconSize(QSize(0, 0))
         # Defer until the view applies the new decoration size.
-        QTimer.singleShot(0, self._sync_model_list_header)
+        call_later(0, self._sync_model_list_header)
 
     def _load_avatars(self):
         """Queue background downloads for any model whose avatar isn't cached yet."""
@@ -1038,7 +1004,10 @@ class ModelSelectorPage(QWidget):
         if not self._show_avatars:
             return
         try:
-            pixmap = QPixmap.fromImage(image)
+            if PLAIN:
+                self._avatar_cache[name] = image
+                return
+            pixmap = tk.QPixmap.fromImage(image)
             if pixmap.isNull():
                 return
             self._avatar_cache[name] = QIcon(pixmap)
@@ -1065,10 +1034,12 @@ class ModelSelectorPage(QWidget):
         if not self._pending_avatar_names:
             self._avatar_flush_timer.stop()
         # Icons can change row layout slightly — re-align header after paint.
-        QTimer.singleShot(0, self._sync_model_list_header)
+        call_later(0, self._sync_model_list_header)
 
     def _apply_avatars_to_list(self):
         """Set cached icons on all current list items (single suppressed-repaint pass)."""
+        if PLAIN:
+            return  # the Rust window gets them from the cache
         self.model_list.setUpdatesEnabled(False)
         for i in range(self.model_list.count()):
             item = self.model_list.item(i)

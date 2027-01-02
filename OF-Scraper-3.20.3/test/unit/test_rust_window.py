@@ -8,6 +8,7 @@ import sys
 import types
 
 import pytest
+from test.unit.plain_gui import load as load_plain
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 
@@ -358,16 +359,18 @@ def test_creators_pictures_are_sent_once_and_never_in_privacy_mode(monkeypatch):
     pytest.importorskip("PyQt6")
     import base64
 
-    from PyQt6.QtGui import QColor, QIcon, QPixmap
-    from PyQt6.QtWidgets import QApplication
+    from PyQt6.QtCore import QBuffer
+    from PyQt6.QtGui import QColor, QImage
 
     from ofscraper.gui import rust_bridge
     from ofscraper.gui.utils import privacy_mode
 
-    app = QApplication.instance() or QApplication([])
-    picture = QPixmap(40, 30)
+    picture, png = QImage(400, 300, QImage.Format.Format_RGB32), QBuffer()
     picture.fill(QColor(255, 0, 0))
-    page = types.SimpleNamespace(_show_avatars=True, _avatar_cache={"jane_doe": QIcon(picture)})
+    picture.save(png, "PNG")
+    small = rust_bridge._small_picture(bytes(png.data()), 40)
+    assert small[:2] == (40, 30) and rust_bridge._small_picture(b"not a picture", 40) is None
+    page = types.SimpleNamespace(_show_avatars=True, _avatar_cache={"jane_doe": small})
     sent = []
     me = types.SimpleNamespace(
         window=types.SimpleNamespace(model_page=page), _faces_sent=set(),
@@ -390,7 +393,7 @@ def test_creators_pictures_are_sent_once_and_never_in_privacy_mode(monkeypatch):
     page._show_avatars = False
     me._faces_sent.clear()
     rust_bridge.RustBridge._send_faces(me)
-    assert len(sent) == 1 and app is not None
+    assert len(sent) == 1
 
 
 def test_avatars_load_when_privacy_mode_is_turned_off():
@@ -452,12 +455,11 @@ def table_bridge(tmp_path, monkeypatch):
     from PyQt6.QtWidgets import QApplication
 
     from ofscraper.gui import rust_bridge
-    from ofscraper.gui.utils import gui_settings
-    from ofscraper.gui.widgets.data_table import MediaDataTable
+    from ofscraper.gui.utils import column_layout
 
     app = QApplication.instance() or QApplication([])
-    monkeypatch.setattr(gui_settings, "_settings_path", lambda: tmp_path / "gui_settings.json")
-    table = MediaDataTable()
+    monkeypatch.setattr(column_layout, "_layout_path", lambda: tmp_path / "column_layout.json")
+    table = load_plain(monkeypatch, "ofscraper.gui.widgets.data_table").MediaDataTable()
     prices = ["5", "Free", "20", "3"]
     table.load_data([
         {"index": i, "number": i + 1, "download_cart": "[]", "username": "jane", "downloaded": i == 2,
@@ -508,21 +510,19 @@ def test_cart_clicks_reach_the_right_rows(table_bridge):
 
 
 def test_the_tables_menus_work_from_the_native_window(table_bridge):
-    from PyQt6.QtCore import QTimer
-    from PyQt6.QtWidgets import QApplication
-
     from ofscraper.gui import rust_bridge
+    from ofscraper.gui.core import loop, widgets
     from ofscraper.gui.widgets.data_table import COLUMNS
 
     t, cart, seen = table_bridge, COLUMNS.index("Download_Cart"), []
 
     def choose(text):
         def _run():
-            menu = QApplication.activePopupWidget()
+            menu = widgets.open_dialogs[-1]
             items = rust_bridge._menu_items(menu)
             seen.append([i["text"] for i in items if "text" in i])
             t.bridge._choose(t.me, menu, next(i["i"] for i in items if i.get("text") == text))
-        QTimer.singleShot(50, _run)
+        loop.call_later(50, _run)
 
     choose("Add selected to cart (3)")
     t.do(do="menu", row=0, col=cart, media="200", rows=[[0, 2]])
@@ -538,10 +538,8 @@ def test_the_tables_menus_work_from_the_native_window(table_bridge):
 
 
 def test_links_for_manual_download_are_copied_from_the_table(table_bridge, monkeypatch):
-    from PyQt6.QtCore import QTimer
-    from PyQt6.QtWidgets import QApplication
-
     from ofscraper.gui import rust_bridge, site_context
+    from ofscraper.gui.core import loop, widgets
     from ofscraper.gui.widgets.data_table import COLUMNS
 
     monkeypatch.setattr(site_context, "current_site", lambda: "onlyfans")
@@ -555,12 +553,12 @@ def test_links_for_manual_download_are_copied_from_the_table(table_bridge, monke
 
     def choose(start):
         def _run():
-            menu = QApplication.activePopupWidget()
+            menu = widgets.open_dialogs[-1]
             items = [i for i in rust_bridge._menu_items(menu) if "text" in i]
             texts.append([i["text"] for i in items])
             pick = next((i["i"] for i in items if i["text"].startswith(start)), None)
             menu.close() if pick is None else t.bridge._choose(t.me, menu, pick)
-        QTimer.singleShot(50, _run)
+        loop.call_later(50, _run)
 
     choose("Copy 2 links for manual download")
     t.do(do="menu", row=0, col=3, media="200", rows=[[0, 3]])

@@ -6,14 +6,12 @@ this registry so a second open raises the existing window instead.
 from __future__ import annotations
 
 import weakref
-from typing import Callable, Optional
-
-from PyQt6.QtWidgets import QWidget
+from typing import Any, Callable, Optional
 
 _registry: dict[str, weakref.ReferenceType] = {}
 
 
-def get_open(key: str) -> Optional[QWidget]:
+def get_open(key: str) -> Optional[Any]:
     """Return the live widget for ``key``, or None if closed/missing."""
     ref = _registry.get(key)
     if ref is None:
@@ -34,7 +32,7 @@ def get_open(key: str) -> Optional[QWidget]:
     return widget
 
 
-def register(key: str, widget: QWidget) -> None:
+def register(key: str, widget: Any) -> None:
     """Remember ``widget`` under ``key``; clear the slot when destroyed."""
     if widget is None:
         return
@@ -55,10 +53,10 @@ def register(key: str, widget: QWidget) -> None:
 
 def show_or_raise(
     key: str,
-    factory: Callable[[], QWidget],
+    factory: Callable[[], Any],
     *,
     raise_hidden: bool = True,
-) -> QWidget:
+) -> Any:
     """Return existing window for ``key``, or create via ``factory`` and show it.
 
     If an instance exists, it is raised/activated instead of creating another.

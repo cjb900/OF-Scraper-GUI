@@ -268,7 +268,7 @@ def _apply_area_page(page, v) -> list[str]:
         if v.get(dest) is not None:
             def _date(dest=dest, prefix=prefix):
                 import arrow
-                from PyQt6.QtCore import QDate
+                from ofscraper.gui.toolkit import QDate
 
                 # the date as typed: 12/1/2026 parses as midnight UTC, which
                 # is still Nov 30 west of UTC

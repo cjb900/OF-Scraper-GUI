@@ -1,12 +1,18 @@
 """Unified scrape status strip — phase, health, message, progress, daemon, row count."""
 import time
 
-from PyQt6.QtCore import Qt, QTimer, pyqtSlot
-from PyQt6.QtWidgets import QHBoxLayout, QLabel, QToolButton, QWidget
-
 from ofscraper.gui.signals import app_signals
 from ofscraper.gui.utils.ui_scale import scale_px
 from ofscraper.gui.styles import c
+from ofscraper.gui.core.loop import Timer
+from ofscraper.gui.toolkit import (
+    pyqtSlot,
+    QHBoxLayout,
+    QLabel,
+    Qt,
+    QToolButton,
+    QWidget,
+)
 from ofscraper.gui.widgets.progress_panel import ProgressSummaryBar
 
 # "running" is the active scrape/download phase (shown as Running).
@@ -131,9 +137,7 @@ class StatusStrip(QWidget):
         layout.addWidget(self.elapsed_label)
 
         self._cancelled = False  # the last run was; its count stays unfinished
-        self._elapsed_timer = QTimer(self)
-        self._elapsed_timer.setInterval(1000)
-        self._elapsed_timer.timeout.connect(self._tick_elapsed)
+        self._elapsed_timer = Timer(1000, self._tick_elapsed)
 
         self.auth_chip = _HealthChipLabel()
         self.config_chip = _HealthChipLabel()

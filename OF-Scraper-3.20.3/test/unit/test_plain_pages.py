@@ -12,17 +12,10 @@ import time
 import types
 
 import pytest
+from test.unit.plain_gui import MODULES, PAGES
+from test.unit.plain_gui import load as load_plain
 
 from ofscraper.gui.core import describe, loop, widgets
-
-PAGES = {
-    "profiles": ("ofscraper.gui.dialogs.profile_dialog", "ProfilePage"),
-    "merge": ("ofscraper.gui.dialogs.merge_dialog", "MergePage"),
-    "tools": ("ofscraper.gui.pages.tools_page", "ToolsPage"),
-    "help": ("ofscraper.gui.pages.help_page", "HelpPage"),
-}
-MODULES = ("ofscraper.gui.toolkit", "ofscraper.gui.dialogs.postgres_panel",
-           "ofscraper.gui.dialogs.postgres_creators_panel", *(m for m, _ in PAGES.values()))
 
 
 @pytest.fixture
@@ -35,6 +28,15 @@ def qapp():
 
     ensure_app_signals()
     return app
+
+
+@pytest.fixture(autouse=True)
+def _nothing_left_behind():
+    yield
+    # a page no test uses any more must not answer the GUI's signals
+    app = sys.modules.get("PyQt6.QtWidgets")
+    if app is not None and app.QApplication.instance() is not None:
+        app.QApplication.sendPostedEvents(None, 52)  # DeferredDelete
 
 
 @pytest.fixture
@@ -66,24 +68,7 @@ def plain(monkeypatch, qapp, tmp_path):
     monkeypatch.setattr(gui_settings, "load_gui_settings", lambda: json.loads(json.dumps(kept)))
     monkeypatch.setattr(gui_settings, "save_gui_settings", lambda d, **k: kept.update(d) or True)
 
-    def load(name):
-        module, _ = PAGES[name]
-        with monkeypatch.context() as m:
-            m.setenv("OFSC_GUI_RUST", "1:x")
-            for loaded in MODULES:
-                m.delitem(sys.modules, loaded, raising=False)
-            # the package keeps its modules as attributes too: put those back
-            for loaded in MODULES:
-                package, _, short = loaded.rpartition(".")
-                package = importlib.import_module(package)
-                if hasattr(package, short):
-                    m.setattr(package, short, getattr(package, short))
-            found = importlib.import_module(module)
-            for loaded in MODULES:
-                sys.modules.pop(loaded, None)
-        return found
-
-    yield load
+    yield lambda name: load_plain(monkeypatch, PAGES[name][0])
     del widgets.open_dialogs[:]
 
 
@@ -127,7 +112,8 @@ def test_a_plain_page_shows_what_the_pyqt6_one_does(plain, qapp, name):
     if name == "profiles":
         for page in (ours, theirs):  # Qt may choose the first row by itself
             page.profile_list.setCurrentRow(1)
-    plain_view, qt_view = describe.Describer(widgets), rust_bridge.Describer()
+    own = {"ConsoleLogWidget": lambda w, n: {"t": "console"}}  # the window draws it
+    plain_view, qt_view = describe.Describer(widgets, own), rust_bridge.Describer(own)
     for at in range(ours.tabs.count() if name == "merge" else 1):
         if name == "merge":
             ours.tabs.setCurrentIndex(at)
@@ -139,7 +125,105 @@ def test_a_plain_page_shows_what_the_pyqt6_one_does(plain, qapp, name):
             theirs.tool_combo.setCurrentIndex(at)
             qapp.processEvents()  # Qt shows new controls a moment later
             assert _nodes(plain_view, ours) == _nodes(qt_view, theirs)
-    theirs.deleteLater()
+    for page in (ours, theirs):
+        page.deleteLater()
+
+
+def test_saved_filters_are_listed_and_chosen(plain, qapp, monkeypatch):
+    from ofscraper.gui.utils import filter_presets
+
+    monkeypatch.setattr(filter_presets, "preset_names", lambda: ["mine", "other"])
+    for page in (_page(plain("table"), "table"), importlib.import_module(PAGES["table"][0]).TablePage()):
+        combo = page.sidebar.preset_combo
+        assert [combo.itemText(i) for i in range(combo.count())] == ["(select preset)", "mine", "other"]
+        page.sidebar._reload_preset_combo("other")
+        assert combo.currentText() == "other"
+        page.deleteLater()
+
+
+def test_every_run_with_failures_shows_them(plain, monkeypatch):
+    from ofscraper.gui.dialogs import failure_summary_dialog
+    from ofscraper.gui.utils import failure_tracker, window_registry
+
+    monkeypatch.setattr(window_registry, "_registry", {})
+    monkeypatch.setattr(failure_tracker, "get_failures", lambda: [{"media_id": "5", "username": "a_creator"}])
+    shown = []
+    monkeypatch.setattr(failure_summary_dialog.FailureSummaryDialog, "exec", lambda self: shown.append(self))
+    page = importlib.import_module(PAGES["table"][0]).TablePage()
+    page._maybe_show_failure_summary(1)
+    page._maybe_show_failure_summary(1)
+    assert len(shown) == 2  # both kept alive by the page, as after closing them
+    page.deleteLater()
+
+
+def test_radio_buttons_of_two_groups_dont_clear_each_other(qapp):
+    box = widgets.QWidget()
+    groups = [widgets.QButtonGroup(box) for _ in range(2)]
+    said = []
+    for group in groups:
+        group.idClicked.connect(said.append)
+        for n in range(3):
+            group.addButton(widgets.QRadioButton(str(n), box), n)
+    groups[0].button(1).click()
+    groups[1].button(2).click()
+    groups[0].button(0).click()
+    assert [g.checkedButton().text() for g in groups] == ["0", "2"] and said == [1, 2, 0]
+    groups[1].setExclusive(False)
+    groups[1].button(2).setChecked(False)
+    assert groups[1].checkedButton() is None
+
+
+def test_messages_with_their_own_buttons(qapp):
+    box, roles = widgets.QMessageBox, widgets.QMessageBox.ButtonRole
+
+    def ask(press):
+        message = box()
+        load = message.addButton("Load", roles.AcceptRole)
+        cancel = message.addButton("Cancel", roles.RejectRole)
+        assert [b.text() for b in message.buttons()] == ["Load", "Cancel"]  # no OK of its own
+        loop.call_later(10, lambda: press(message, load))
+        message.exec()
+        return {load: "load", cancel: "cancel"}.get(message.clickedButton())
+
+    assert ask(lambda m, load: load.click()) == "load"
+    assert ask(lambda m, load: m.close()) == "cancel"  # as Qt: closing is the Cancel button
+
+
+@pytest.mark.parametrize("text", ["2026-02-28", "2026-02-30", "2026-2-3", "", "0999-01-01", "nonsense"])
+def test_dates_are_read_as_qt_reads_them(qapp, text):
+    from PyQt6.QtCore import QDate
+
+    form = "yyyy-MM-dd"
+    ours, theirs = widgets.QDate.fromString(text, form), QDate.fromString(text, form)
+    assert (ours.isValid(), ours.toString(form)) == (theirs.isValid(), theirs.toString(form))
+
+
+def test_work_that_is_polled_and_a_pool_with_a_limit(qapp):
+    def broken():
+        raise ValueError("no")
+
+    for fn, want in ((lambda: 5, (5, None)), (broken, (None, "no"))):
+        worker = widgets.Worker(fn, emit_signals=False)
+        worker.signals.finished.connect(lambda _r: pytest.fail("said something"))
+        widgets.QThreadPool.globalInstance().start(worker)
+        _until(lambda: worker.done)
+        assert (worker.result, worker.error_msg) == want
+    pool, lock, now, most = widgets.QThreadPool(), threading.Lock(), [0], [0]
+    pool.setMaxThreadCount(2)
+
+    def job():
+        with lock:
+            now[0] += 1
+            most[0] = max(most[0], now[0])
+        time.sleep(0.01)
+        with lock:
+            now[0] -= 1
+
+    workers = [widgets.Worker(job, emit_signals=False) for _ in range(8)]
+    for worker in workers:
+        pool.start(worker)
+    _until(lambda: all(w.done for w in workers))
+    assert most == [2]
 
 
 def test_ported_pages_never_import_pyqt6():
@@ -391,6 +475,7 @@ from ofscraper.gui.devtools.tools import GuiTools, ToolError
 from ofscraper.gui.utils import help_docs
 help_docs._fetch = lambda url: b""
 MainWindow._maybe_run_startup_dialogs = MainWindow._maybe_check_for_updates = lambda self: None
+MainWindow._maybe_show_missing_dependency_notice = lambda self, on_finished=None, **k: on_finished and on_finished()
 sent = []
 
 class Link(rust_bridge.QObject):
@@ -425,8 +510,9 @@ def find(node, text):
 
 tools = GuiTools(window, lambda: {"screenshots": True})
 seen = {}
-assert sorted(window._views) == ["help", "merge", "profiles", "tools"]
-for page in window._views:
+assert sorted(window._views) == ["help", "merge", "profiles", "scraper", "tools"]
+assert window.current_view() is window.scraper_stack and window.action_page.isVisible()
+for page in ("profiles", "merge", "tools", "help"):
     bridge._on_message({"c": "nav", "page": page})
     run(lambda: window.current_view() is window._views[page])
     assert window.current_view().isVisible() and tools.status()["page"] == page
@@ -455,6 +541,84 @@ run(lambda: answered and not widgets.open_dialogs)
 loop.call_later(100, lambda: answered.append(2) or tools.press_key("Escape"))
 tools.click("Create Profile")
 run(lambda: len(answered) == 2 and not widgets.open_dialogs)
+
+# the Scraper: choose an action, its areas, and see the results page
+def press(text):
+    node = find(body(), text)
+    bridge._on_message({"c": "set" if node["t"] in ("radio", "check") else "click", "id": node["id"], "v": True})
+    app.processEvents()
+
+window._navigate("scraper")
+assert bridge._tick() or bridge._last["frame"]["step"] == "action"
+press("Download content from a user")
+loads = []
+window.area_page._start_model_load = lambda *a, **k: loads.append(1)
+press("Next  >>")
+run(lambda: bridge._tick() or bridge._last["frame"]["step"] == "area")
+assert find(body(), "Select Content Areas & Filters") and window.area_page.isVisible()
+window.scraper_stack.setCurrentWidget(window.model_page)
+names = ["jane", "zoe"]
+model = lambda n: types.SimpleNamespace(name=n, subscribed_string="", final_current_price=0, avatar=None)
+window.model_page._all_models = {n: model(n) for n in names}
+for n in names:
+    item = widgets.QListWidgetItem(n)
+    item.setData(widgets.Qt.ItemDataRole.UserRole, n)
+    item.setCheckState(widgets.Qt.CheckState.Unchecked)
+    window.model_page.model_list.addItem(item)
+creators = lambda node: node if node.get("t") == "creators" else next(
+    (f for c in node.get("c", []) if isinstance(c, dict) for f in [creators(c)] if f), None)
+node = creators(body())
+assert [x[1] for x in node["items"]] == names
+bridge._on_message({"c": "set", "id": node["id"], "v": True, "rows": [1]})
+run(lambda: [x[4] for x in creators(body())["items"]] == [False, True])
+window.model_page._avatar_cache["zoe"] = (1, 1, b"rgba")
+window.model_page._show_avatars = True
+bridge._tick()
+assert any(m["e"] == "faces" and m["faces"][0][0] == "zoe" for m in sent)
+
+window.scraper_stack.setCurrentWidget(window.table_page)
+table = window.table_page.data_table
+rows = [{"index": i, "number": i + 1, "download_cart": "[]", "username": "jane", "downloaded": False, "price": "Free",
+         "post_id": 100 + i, "media_id": 200 + i, "text": "hi", "responsetype": "Timeline"} for i in range(3)]
+sent.clear()
+table.load_data(rows)
+assert body()["t"] == "run" and body()["media"]["t"] == "media"
+got = next(m for m in sent if m["e"] == "rows")
+assert got["reset"] and [r[15] for r in got["rows"]] == ["200", "201", "202"]
+assert find(body()["filters"], "Timeline")["on"]
+app_signals.batch_cell_update.emit([("201", "downloaded", "True")])
+bridge._tick()
+assert [m["cells"] for m in sent if m["e"] == "cells"] == [[[1, 3, "True"]]]
+chosen = []
+
+def choose():
+    bridge._tick()
+    menu = bridge._last["dialogs"][-1]
+    assert menu["t"] == "menu"
+    chosen.append([i.get("text") for i in menu["items"]])
+    bridge._on_message({"c": "menu", "id": menu["id"], "i": menu["items"][0]["i"]})
+
+loop.call_later(50, choose)
+bridge._on_message({"c": "table", "id": body()["media"]["id"], "do": "menu", "row": 0, "col": 3,
+                    "media": "200", "rows": [[0, 2]]})
+run(lambda: chosen and not widgets.open_dialogs)
+assert chosen[0][0] == "Add selected to cart (3)"
+run(lambda: table.item(2, 1).text() == "[added]")
+app_signals.log_message.emit("INFO", "12:00:00 [INFO] hello there")
+run(lambda: "hello there" in tools.read_log()["text"])
+# the history dialog, over the page
+seen_history = []
+
+def history():
+    bridge._tick()
+    dialog = bridge._last["dialogs"][-1]
+    seen_history.append(dialog["title"])
+    bridge._on_message({"c": "click", "id": find(dialog, "Close")["id"]})
+
+loop.call_later(50, history)
+press("History")
+run(lambda: seen_history and not widgets.open_dialogs)
+assert seen_history == ["Scrape history"]
 
 # a secret typed in plain sight stops a screenshot; dots don't
 window._navigate("merge")

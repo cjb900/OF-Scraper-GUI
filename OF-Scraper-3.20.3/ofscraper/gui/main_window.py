@@ -18,6 +18,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from ofscraper.gui import toolkit
 from ofscraper.gui.signals import app_signals
 from ofscraper.gui.styles import (
     get_dark_theme_qss,
@@ -689,6 +690,7 @@ class MainWindow(QMainWindow):
         self.stack.currentChanged.connect(lambda _i: self._tell_views())
         self.scraper_stack.currentChanged.connect(lambda _i: self._sync_status_bar())
         self._sync_status_bar()
+        self._tell_views()  # the first page is on screen already
 
     def _note_page_for_crash_log(self):
         """Keep page=… in crash breadcrumbs current (sidebar and Scraper steps)."""
@@ -1205,8 +1207,8 @@ class MainWindow(QMainWindow):
         from ofscraper.gui.dialogs.merge_dialog import MergePage
         from ofscraper.gui.dialogs.drm_dialog import DRMKeyPage
 
-        # Scraper workflow pages (nested in a sub-stack)
-        self.scraper_stack = QStackedWidget()
+        # Scraper workflow pages (nested in a sub-stack; plain ones are in a plain one)
+        self.scraper_stack = toolkit.QStackedWidget()
 
         self.action_page = ActionPage(manager=self.manager)
         self.model_page = ModelSelectorPage(manager=self.manager)

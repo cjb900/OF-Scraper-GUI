@@ -294,7 +294,7 @@ class GuiTools:
                     continue
                 # a dialog owned by the main window is its own window: its
                 # controls are listed under it, not again under the owner
-                if w.window() is not top:
+                if w.window() is not top and w.window() is not getattr(top, "main_window", None):
                     continue
                 kind = _kind(w)
                 if kind is None or (kinds and kind not in kinds):
@@ -460,9 +460,9 @@ class GuiTools:
         from ofscraper.gui.widgets.console_log import ConsoleLogWidget
 
         for top in self._windows():
-            for log_widget in ([] if _is_plain(top) else top.findChildren(ConsoleLogWidget)):
+            for log_widget in top.findChildren(ConsoleLogWidget):
                 if _alive(log_widget) and log_widget.isVisible():
-                    text = log_widget.text_edit.toPlainText().splitlines()
+                    text = log_widget.log_text().splitlines()
                     return {"text": "\n".join(text[-max(1, int(lines)):])}
         raise ToolError("no log panel is on screen (it shows on the Scraper page)")
 
@@ -607,9 +607,7 @@ class GuiTools:
         elif isinstance(w, QDoubleSpinBox):
             self._later(lambda: w.setValue(float(text)))
         elif isinstance(w, QDateEdit):
-            from PyQt6.QtCore import QDate
-
-            date = QDate.fromString(text, "yyyy-MM-dd")
+            date = type(w.date()).fromString(text, "yyyy-MM-dd")
             if not date.isValid():
                 raise ToolError("a date is written YYYY-MM-DD")
             self._later(lambda: w.setDate(date))

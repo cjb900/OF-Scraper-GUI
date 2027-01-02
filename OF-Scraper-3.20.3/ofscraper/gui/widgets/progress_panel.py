@@ -1,15 +1,15 @@
-from PyQt6.QtCore import Qt, pyqtSlot
-from PyQt6.QtWidgets import (
+from ofscraper.gui.signals import app_signals
+from ofscraper.gui.styles import c
+from ofscraper.gui.toolkit import (
+    pyqtSlot,
     QHBoxLayout,
     QLabel,
     QProgressBar,
     QScrollArea,
+    Qt,
     QVBoxLayout,
     QWidget,
 )
-
-from ofscraper.gui.signals import app_signals
-from ofscraper.gui.styles import c
 
 
 def _progress_bar_qss(radius=4):
