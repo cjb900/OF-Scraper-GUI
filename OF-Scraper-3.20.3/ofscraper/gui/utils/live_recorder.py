@@ -5,7 +5,7 @@ No browser: OnlyFans streams are joined through Agora and Fansly's are read
 from their playlist (ofscraper.sites.onlyfans.live, ofscraper.sites.fansly.live).
 The recorder runs on a thread of its own (runtime.LiveThread) and says what it
 does through ofscraper.utils.events (live_watcher, live_poll, live_stream);
-those arrive here on its thread and go on to the Qt thread through a signal,
+those arrive here on its thread and go on to the main thread through a signal,
 into the same LiveStore the command line's live screen keeps its rows in.
 
 The page's settings are kept in this tab's gui_settings.json under
@@ -22,7 +22,8 @@ import pathlib
 import threading
 import time
 
-from PyQt6.QtCore import QObject, QTimer, pyqtSignal, pyqtSlot
+from ofscraper.gui.core.events import Signal
+from ofscraper.gui.core.loop import Timer
 
 log = logging.getLogger("shared")
 
@@ -246,17 +247,16 @@ def has_webhook() -> bool:
 
 # --- the recorder --------------------------------------------------------------------
 
-class LiveRecorder(QObject):
+class LiveRecorder:
     """Starts and stops the watch, keeps its rows, and passes the page's
     buttons on to the watcher (on the watcher's own loop)."""
 
-    changed = pyqtSignal()  # rows or poll state
-    running_changed = pyqtSignal(bool)
-    message = pyqtSignal(str)  # for the page's status line
-    _event = pyqtSignal(str, object)  # from the recorder's thread
+    changed = Signal()  # rows or poll state
+    running_changed = Signal(bool)
+    message = Signal(str)  # for the page's status line
+    _event = Signal(str, object)  # from the recorder's thread
 
-    def __init__(self, parent=None, *, start_thread=None):
-        super().__init__(parent)
+    def __init__(self, *, start_thread=None):
         from ofscraper.classes.live_tui.state import LiveStore
 
         self.store = LiveStore()
@@ -272,9 +272,7 @@ class LiveRecorder(QObject):
         self._start_thread = start_thread or self._default_start
         self._subscribed = False
         self._event.connect(self._on_event)
-        self._timer = QTimer(self)
-        self._timer.setInterval(1000)
-        self._timer.timeout.connect(self._check_thread)
+        self._timer = Timer(1000, self._check_thread)
 
     # --- start / stop
 
@@ -383,7 +381,6 @@ class LiveRecorder(QObject):
     def _from_stream(self, **kw):
         self._event.emit("stream", kw)
 
-    @pyqtSlot(str, object)
     def _on_event(self, kind, kw):
         try:
             if kind == "watcher":

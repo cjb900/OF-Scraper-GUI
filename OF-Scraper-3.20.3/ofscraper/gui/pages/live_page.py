@@ -72,7 +72,7 @@ class LivePage(QWidget):
     def __init__(self, manager=None, parent=None, *, recorder=None):
         super().__init__(parent)
         self.manager = manager
-        self.recorder = recorder or lr.LiveRecorder(self)
+        self.recorder = recorder or lr.LiveRecorder()
         self.values = lr.load_settings()
         self._lists = lr.config_lists()
         self._loading = False

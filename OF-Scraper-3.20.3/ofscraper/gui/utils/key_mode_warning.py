@@ -9,8 +9,7 @@ from __future__ import annotations
 
 import logging
 
-from PyQt6.QtCore import Qt
-from PyQt6.QtWidgets import QCheckBox, QMessageBox, QWidget
+from ofscraper.gui.core.ask import Question, ask
 
 log = logging.getLogger("shared")
 
@@ -94,7 +93,7 @@ def _warning_body(key_mode: str) -> str:
 
 
 def confirm_remote_key_mode(
-    parent: QWidget | None,
+    parent,
     key_mode: str | None = None,
     *,
     context: str = "scrape",
@@ -124,28 +123,23 @@ def confirm_remote_key_mode(
     if context == "config":
         title = "Save remote DRM key mode?"
 
-    msg = QMessageBox(parent)
-    msg.setIcon(QMessageBox.Icon.Warning)
-    msg.setWindowTitle(title)
-    msg.setTextFormat(Qt.TextFormat.RichText)
-    msg.setText(_warning_body(mode))
-    msg.setStandardButtons(
-        QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+    skip = context == "scrape" and allow_session_skip
+    answer = ask(
+        Question(
+            title=title,
+            text=_warning_body(mode),
+            rich=True,
+            icon="warning",
+            checkbox="Don't ask again this session" if skip else "",
+        ),
+        parent,
     )
-    msg.setDefaultButton(QMessageBox.StandardButton.No)
-
-    skip_cb = None
-    if context == "scrape" and allow_session_skip:
-        skip_cb = QCheckBox("Don't ask again this session")
-        msg.setCheckBox(skip_cb)
-
-    result = msg.exec()
-    if result != QMessageBox.StandardButton.Yes:
+    if not answer.yes:
         log.info(f"[GUI] Remote key mode ({mode}) declined (context={context})")
         _scrape_warning_ack = False
         return False
 
-    if skip_cb is not None and skip_cb.isChecked():
+    if answer.checked:
         _session_skip_scrape_warning = True
         log.info("[GUI] Remote key-mode scrape warning suppressed for this session")
 

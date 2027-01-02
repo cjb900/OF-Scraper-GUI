@@ -3,7 +3,7 @@
 ``docker stop`` (and service managers) send SIGTERM. Python's default action
 ends the process at once, which cuts off in-flight downloads and database
 writes. This hooks SIGTERM into the same cooperative cancel the Cancel button
-uses, waits for the scraper thread to finish, then quits the Qt event loop.
+uses, waits for the scraper thread to finish, then quits the event loop.
 """
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import logging
 import signal
 import time
 
-from PyQt6.QtCore import QTimer
+from ofscraper.gui.core.loop import Timer, call_later
 
 log = logging.getLogger("shared")
 
@@ -33,7 +33,7 @@ def _close_app(app) -> None:
         return
     close_all()
     # In case a window refuses to close.
-    QTimer.singleShot(2000, app.quit)
+    call_later(2000, app.quit)
 
 
 def _scraper_alive(workflow) -> bool:
@@ -44,7 +44,7 @@ def _scraper_alive(workflow) -> bool:
 def request_shutdown(app, workflow, wait_seconds: float = SHUTDOWN_WAIT_SECONDS) -> None:
     """Cancel any running scrape, then quit ``app`` once the scraper has stopped.
 
-    Runs on the Qt main thread (called via a zero-delay timer from the signal
+    Runs on the main thread (called via a zero-delay timer from the signal
     handler). A second call while a shutdown is pending quits immediately.
     """
     if getattr(app, "_ofs_shutdown_requested", False):
@@ -79,7 +79,7 @@ def request_shutdown(app, workflow, wait_seconds: float = SHUTDOWN_WAIT_SECONDS)
 
     def _quit_when_idle():
         if _scraper_alive(workflow) and time.monotonic() < deadline:
-            QTimer.singleShot(_POLL_MS, _quit_when_idle)
+            call_later(_POLL_MS, _quit_when_idle)
             return
         if _scraper_alive(workflow):
             log.warning("[GUI] Scraper still running after stop request — quitting anyway")
@@ -91,20 +91,19 @@ def request_shutdown(app, workflow, wait_seconds: float = SHUTDOWN_WAIT_SECONDS)
 
 
 def install_sigterm_handler(app, workflow) -> None:
-    """Route SIGTERM to :func:`request_shutdown` on the Qt main thread."""
+    """Route SIGTERM to :func:`request_shutdown` on the main thread."""
     if not hasattr(signal, "SIGTERM"):
         return
 
     def _on_sigterm(signum, frame):
         # Signal handlers run between Python bytecodes on the main thread;
         # hand off to the event loop rather than touching Qt objects here.
-        QTimer.singleShot(0, lambda: request_shutdown(app, workflow))
+        call_later(0, lambda: request_shutdown(app, workflow))
 
     signal.signal(signal.SIGTERM, _on_sigterm)
 
     # While Qt's event loop runs in C++, Python only runs signal handlers when
     # it next executes bytecode. A short no-op timer keeps that latency low.
-    wakeup = QTimer(app)
-    wakeup.timeout.connect(lambda: None)
-    wakeup.start(250)
+    wakeup = Timer(250, lambda: None)
+    wakeup.start()
     app._ofs_signal_wakeup = wakeup  # type: ignore[attr-defined]

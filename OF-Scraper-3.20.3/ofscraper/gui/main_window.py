@@ -1209,6 +1209,7 @@ class MainWindow(QMainWindow):
         self.action_page = ActionPage(manager=self.manager)
         self.model_page = ModelSelectorPage(manager=self.manager)
         self.area_page = AreaSelectorPage(manager=self.manager)
+        self.workflow.live_options = self.area_page.download_options
         self.url_input_page = UrlInputPage(manager=self.manager)
         self.table_page = TablePage(manager=self.manager)
 

@@ -11,8 +11,7 @@ import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
-from PyQt6.QtCore import Qt
-from PyQt6.QtWidgets import QCheckBox, QMessageBox, QWidget
+from ofscraper.gui.core.ask import Question, ask
 
 from ofscraper.gui.styles import c
 
@@ -337,7 +336,7 @@ def format_report_html(report: DiskSpaceReport) -> str:
 
 
 def confirm_disk_space(
-    parent: QWidget | None,
+    parent,
     report: DiskSpaceReport | None,
     *,
     mark_ack: bool = False,
@@ -353,48 +352,32 @@ def confirm_disk_space(
         return True
     assert report is not None
 
-    msg = QMessageBox(parent)
-    msg.setIcon(
-        QMessageBox.Icon.Critical
-        if report.reason == "critical"
-        else QMessageBox.Icon.Warning
-    )
-    msg.setWindowTitle("Low disk space")
-    msg.setTextFormat(Qt.TextFormat.RichText)
-    if report.reason == "critical":
-        msg.setText("<b>Critically low disk space</b>")
+    critical = report.reason == "critical"
+    if critical:
+        text = "<b>Critically low disk space</b>"
     elif report.reason == "estimate":
-        msg.setText("<b>Disk space may be insufficient</b>")
+        text = "<b>Disk space may be insufficient</b>"
     else:
-        msg.setText("<b>Low disk space</b>")
-    msg.setInformativeText(format_report_html(report))
-    msg.setStandardButtons(
-        QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+        text = "<b>Low disk space</b>"
+    answer = ask(
+        Question(
+            title="Low disk space",
+            text=text,
+            details=format_report_html(report),
+            rich=True,
+            icon="critical" if critical else "warning",
+            yes="Continue anyway",
+            no="Cancel",
+            default_yes=not critical,
+            checkbox="" if critical else "Don't ask again for disk space warnings",
+        ),
+        parent,
     )
-    msg.setDefaultButton(
-        QMessageBox.StandardButton.No
-        if report.reason == "critical"
-        else QMessageBox.StandardButton.Yes
-    )
-    yes = msg.button(QMessageBox.StandardButton.Yes)
-    if yes is not None:
-        yes.setText("Continue anyway")
-    no = msg.button(QMessageBox.StandardButton.No)
-    if no is not None:
-        no.setText("Cancel")
-
-    if report.reason != "critical":
-        skip_cb = QCheckBox("Don't ask again for disk space warnings")
-        msg.setCheckBox(skip_cb)
-    else:
-        skip_cb = None
-
-    result = msg.exec()
-    if result != QMessageBox.StandardButton.Yes:
+    if not answer.yes:
         _disk_check_ack = False
         return False
 
-    if skip_cb is not None and skip_cb.isChecked():
+    if answer.checked:
         _session_skip = True
         try:
             from ofscraper.gui.utils.gui_settings import load_gui_settings, save_gui_settings
@@ -412,7 +395,7 @@ def confirm_disk_space(
 
 
 def confirm_for_scrape(
-    parent: QWidget | None,
+    parent,
     summary,
     *,
     mark_ack: bool = False,
@@ -436,7 +419,7 @@ def confirm_for_scrape(
 
 
 def confirm_for_cart(
-    parent: QWidget | None,
+    parent,
     rows: list[dict] | None = None,
     summary=None,
 ) -> bool:

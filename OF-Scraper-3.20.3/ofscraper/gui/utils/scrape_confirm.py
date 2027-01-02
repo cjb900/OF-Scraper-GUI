@@ -8,8 +8,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field
 
-from PyQt6.QtCore import Qt
-from PyQt6.QtWidgets import QCheckBox, QMessageBox, QWidget
+from ofscraper.gui.core.ask import Question, ask
 
 from ofscraper.gui.styles import c
 
@@ -337,7 +336,7 @@ def build_summary_from_table_start(table_page, area_page) -> ScrapeJobSummary:
 
 
 def confirm_scrape_job(
-    parent: QWidget | None,
+    parent,
     summary: ScrapeJobSummary,
     *,
     mark_ack: bool = True,
@@ -352,43 +351,28 @@ def confirm_scrape_job(
     if not should_prompt(summary):
         return True
 
-    msg = QMessageBox(parent)
-    msg.setIcon(
-        QMessageBox.Icon.Warning if summary.is_destructive else QMessageBox.Icon.Question
+    answer = ask(
+        Question(
+            title="Confirm scrape",
+            text="<b>Review this scrape before starting</b>",
+            details=format_summary_html(summary),
+            rich=True,
+            icon="warning" if summary.is_destructive else "question",
+            yes="Start Scraping",
+            no="Cancel",
+            default_yes=not summary.is_destructive,
+            checkbox=""
+            if summary.is_destructive
+            else "Don't ask again for typical jobs (still warn for delete DB/files)",
+        ),
+        parent,
     )
-    msg.setWindowTitle("Confirm scrape")
-    msg.setTextFormat(Qt.TextFormat.RichText)
-    msg.setText("<b>Review this scrape before starting</b>")
-    msg.setInformativeText(format_summary_html(summary))
-    msg.setStandardButtons(
-        QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
-    )
-    msg.setDefaultButton(
-        QMessageBox.StandardButton.No
-        if summary.is_destructive
-        else QMessageBox.StandardButton.Yes
-    )
-    yes = msg.button(QMessageBox.StandardButton.Yes)
-    if yes is not None:
-        yes.setText("Start Scraping")
-    no = msg.button(QMessageBox.StandardButton.No)
-    if no is not None:
-        no.setText("Cancel")
-
-    skip_cb = None
-    if not summary.is_destructive:
-        skip_cb = QCheckBox(
-            "Don't ask again for typical jobs (still warn for delete DB/files)"
-        )
-        msg.setCheckBox(skip_cb)
-
-    result = msg.exec()
-    if result != QMessageBox.StandardButton.Yes:
+    if not answer.yes:
         log.info("[GUI] Scrape confirm declined")
         _scrape_confirm_ack = False
         return False
 
-    if skip_cb is not None and skip_cb.isChecked():
+    if answer.checked:
         _session_skip = True
         try:
             from ofscraper.gui.utils.gui_settings import load_gui_settings, save_gui_settings

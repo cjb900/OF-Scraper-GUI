@@ -439,31 +439,32 @@ def show_config_validation_dialog(
 
     ``context`` is ``save`` or ``scrape`` (wording only).
     """
-    from PyQt6.QtWidgets import QMessageBox
+    from ofscraper.gui.core.ask import Question, ask, tell
 
     action = "save configuration" if context == "save" else "start scraping"
 
     if result.errors:
-        QMessageBox.critical(
-            parent,
+        tell(
             "Configuration Invalid",
             f"Cannot {action} until these issues are fixed:\n\n"
             f"{result.format_errors()}\n\n"
             f"{where_to_fix(result.errors)}",
+            "critical",
+            parent,
         )
         return False
 
     if result.warnings:
-        reply = QMessageBox.warning(
+        return ask(
+            Question(
+                title="Configuration Warnings",
+                text=f"These warnings were found before trying to {action}:\n\n"
+                f"{result.format_warnings()}\n\n"
+                "Continue anyway?",
+                icon="warning",
+            ),
             parent,
-            "Configuration Warnings",
-            f"These warnings were found before trying to {action}:\n\n"
-            f"{result.format_warnings()}\n\n"
-            "Continue anyway?",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
-        )
-        return reply == QMessageBox.StandardButton.Yes
+        ).yes
 
     return True
 
@@ -493,10 +494,4 @@ def confirm_config_for_scrape(parent=None) -> bool:
             f"{result.format_warnings()}"
         )
         return True
-    try:
-        from PyQt6.QtWidgets import QApplication
-
-        parent = parent or QApplication.activeWindow()
-    except Exception:
-        parent = None
     return show_config_validation_dialog(parent, result, context="scrape")

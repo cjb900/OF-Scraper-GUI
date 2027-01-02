@@ -246,17 +246,15 @@ def trim_breadcrumb_log() -> bool:
 
 
 def start_heartbeat(app, seconds: float = HEARTBEAT_SECONDS):
-    """Write a "heartbeat" line every ``seconds`` from the Qt main thread.
+    """Write a "heartbeat" line every ``seconds`` from the main thread.
 
     The timer runs in the event loop, so the lines stop while the GUI thread
     is stuck: a log that ends in heartbeats was a process killed or closed
     from outside while it still answered; one whose heartbeats stopped
     earlier hung first. Returns the timer (kept on the app as well)."""
-    from PyQt6.QtCore import QTimer
+    from ofscraper.gui.core.loop import Timer
 
-    timer = QTimer(app)
-    timer.setInterval(int(max(1.0, float(seconds)) * 1000))
-    timer.timeout.connect(lambda: _write_line("heartbeat"))
+    timer = Timer(max(1.0, float(seconds)) * 1000, lambda: _write_line("heartbeat"))
     timer.start()
     try:
         app._ofs_heartbeat = timer

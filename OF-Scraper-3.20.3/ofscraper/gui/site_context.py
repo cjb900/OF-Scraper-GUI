@@ -1000,15 +1000,15 @@ def install_child_channel(app, window) -> None:
     window, and quit cleanly when it sends "quit" on stdin."""
     if not is_child():
         return
-    from PyQt6.QtCore import QObject, QTimer, pyqtSignal
-
+    from ofscraper.gui.core.events import Signal
+    from ofscraper.gui.core.loop import call_later
     from ofscraper.gui.signals import app_signals
 
-    class _Bridge(QObject):
-        quit_requested = pyqtSignal()
-        message = pyqtSignal(str, object)
+    class _Bridge:
+        quit_requested = Signal()
+        message = Signal(str, object)
 
-    bridge = _Bridge(app)
+    bridge = _Bridge()
     app._ofs_site_bridge = bridge  # keep it alive
     bridge.message.connect(_dispatch_message)
 
@@ -1106,7 +1106,7 @@ def install_child_channel(app, window) -> None:
         if sys.platform == "win32":
             install_focus_on_click(app, window)
         # after show(): the window id must exist and the window be mapped
-        QTimer.singleShot(0, lambda: send("window", {"id": int(window.winId())}))
+        call_later(0, lambda: send("window", {"id": int(window.winId())}))
     handler = getattr(window, "_on_shared_setting", None)
     if handler is not None:
         on_message("shared_setting", handler)

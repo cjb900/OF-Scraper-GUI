@@ -124,6 +124,14 @@ class AreaSelectorPage(QWidget):
         self._sync_text_filename_option()
         self._refresh_discord_option_state()
 
+    def download_options(self) -> dict:
+        """The download options as they are set on the page right now."""
+        return {
+            "allow_dupe_downloads": self.allow_dupes_check.isChecked(),
+            "rescrape_all": self.rescrape_all_check.isChecked(),
+            "quality": self.quality_combo.currentText(),
+        }
+
     def _setup_ui(self):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)

@@ -2369,6 +2369,8 @@ class GUIWorkflow:
         self._scrape_paid = False
         self._discord_level = "OFF"
         self._advanced = {}
+        # set by the window: the Areas page's download options as they are now
+        self.live_options = None
         self._did_purge = False
         self._manual_urls = []
         self._manual_media_ids = None
@@ -2577,30 +2579,10 @@ class GUIWorkflow:
         if "quality" not in advanced and gs.get("quality"):
             advanced["quality"] = gs.get("quality")
 
-        # Live widget wins when available (most accurate).
+        # What is ticked on the page right now wins (most accurate).
         try:
-            from PyQt6.QtWidgets import QApplication
-
-            area_page = None
-            win = QApplication.activeWindow()
-            if win is not None:
-                area_page = getattr(win, "area_page", None)
-            if area_page is None:
-                for w in QApplication.topLevelWidgets():
-                    area_page = getattr(w, "area_page", None)
-                    if area_page is not None:
-                        break
-            if area_page is not None:
-                if getattr(area_page, "allow_dupes_check", None) is not None:
-                    advanced["allow_dupe_downloads"] = bool(
-                        area_page.allow_dupes_check.isChecked()
-                    )
-                if getattr(area_page, "rescrape_all_check", None) is not None:
-                    advanced["rescrape_all"] = bool(
-                        area_page.rescrape_all_check.isChecked()
-                    )
-                if getattr(area_page, "quality_combo", None) is not None:
-                    advanced["quality"] = area_page.quality_combo.currentText()
+            if self.live_options is not None:
+                advanced.update(self.live_options() or {})
         except Exception:
             pass
 
@@ -2839,10 +2821,8 @@ class GUIWorkflow:
         # makes a second dialog a no-op when the user opted out.
         try:
             from ofscraper.gui.utils.key_mode_warning import confirm_remote_key_mode
-            from PyQt6.QtWidgets import QApplication
 
-            parent = QApplication.activeWindow()
-            if not confirm_remote_key_mode(parent, context="scrape"):
+            if not confirm_remote_key_mode(None, context="scrape"):
                 try:
                     app_signals.status_message.emit(
                         "Scrape not started — remote key mode declined"
@@ -2867,10 +2847,8 @@ class GUIWorkflow:
 
         try:
             from ofscraper.gui.utils.config_validation import confirm_config_for_scrape
-            from PyQt6.QtWidgets import QApplication
 
-            parent = QApplication.activeWindow()
-            if not confirm_config_for_scrape(parent):
+            if not confirm_config_for_scrape():
                 try:
                     app_signals.status_message.emit(
                         "Scrape not started — fix configuration first"
@@ -2888,11 +2866,9 @@ class GUIWorkflow:
                 build_summary_from_workflow,
                 confirm_scrape_job,
             )
-            from PyQt6.QtWidgets import QApplication
 
-            parent = QApplication.activeWindow()
             summary = build_summary_from_workflow(self)
-            if not confirm_scrape_job(parent, summary, mark_ack=True):
+            if not confirm_scrape_job(None, summary, mark_ack=True):
                 try:
                     app_signals.status_message.emit(
                         "Scrape not started — cancelled at confirm"
@@ -2908,11 +2884,9 @@ class GUIWorkflow:
         try:
             from ofscraper.gui.utils.disk_space_check import confirm_for_scrape
             from ofscraper.gui.utils.scrape_confirm import build_summary_from_workflow
-            from PyQt6.QtWidgets import QApplication
 
-            parent = QApplication.activeWindow()
             disk_summary = summary if summary is not None else build_summary_from_workflow(self)
-            if not confirm_for_scrape(parent, disk_summary, mark_ack=True):
+            if not confirm_for_scrape(None, disk_summary, mark_ack=True):
                 try:
                     app_signals.status_message.emit(
                         "Scrape not started — cancelled at disk space check"
@@ -3408,20 +3382,20 @@ class GUIWorkflow:
             return True
         if (self._metadata_options or {}).get("mode") != "complete":
             return True
-        from PyQt6.QtWidgets import QApplication, QMessageBox
+        from ofscraper.gui.core.ask import Question, ask
 
-        reply = QMessageBox.question(
-            QApplication.activeWindow(),
-            "Mark everything as downloaded?",
-            "Metadata 'Complete' marks ALL media in the chosen areas as downloaded,\n"
-            "including media that is not on disk. Those items will then be skipped\n"
-            "by later downloads.\n\n"
-            "Use 'Update' instead if you only want files already on disk marked.\n\n"
-            "Run Complete mode?",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
-        )
-        return reply == QMessageBox.StandardButton.Yes
+        return ask(
+            Question(
+                title="Mark everything as downloaded?",
+                text=(
+                    "Metadata 'Complete' marks ALL media in the chosen areas as downloaded,\n"
+                    "including media that is not on disk. Those items will then be skipped\n"
+                    "by later downloads.\n\n"
+                    "Use 'Update' instead if you only want files already on disk marked.\n\n"
+                    "Run Complete mode?"
+                ),
+            )
+        ).yes
 
     def _apply_metadata_args(self, args):
         """Turn the download-style args built above into the args the CLI's

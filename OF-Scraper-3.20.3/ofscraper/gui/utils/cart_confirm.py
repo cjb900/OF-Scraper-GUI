@@ -5,8 +5,7 @@ import logging
 from collections import Counter
 from dataclasses import dataclass, field
 
-from PyQt6.QtCore import Qt
-from PyQt6.QtWidgets import QCheckBox, QMessageBox, QWidget
+from ofscraper.gui.core.ask import Question, ask
 
 log = logging.getLogger("shared")
 
@@ -141,39 +140,31 @@ def format_cart_html(summary: CartJobSummary) -> str:
     )
 
 
-def confirm_cart_downloads(parent: QWidget | None, summary: CartJobSummary) -> bool:
+def confirm_cart_downloads(parent, summary: CartJobSummary) -> bool:
     """Show confirm when the cart is large. Return True to proceed."""
     global _session_skip
 
     if not should_prompt(summary):
         return True
 
-    msg = QMessageBox(parent)
-    msg.setIcon(QMessageBox.Icon.Question)
-    msg.setWindowTitle("Confirm downloads")
-    msg.setTextFormat(Qt.TextFormat.RichText)
-    msg.setText("<b>Queue this download cart?</b>")
-    msg.setInformativeText(format_cart_html(summary))
-    msg.setStandardButtons(
-        QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+    answer = ask(
+        Question(
+            title="Confirm downloads",
+            text="<b>Queue this download cart?</b>",
+            details=format_cart_html(summary),
+            rich=True,
+            yes="Send Downloads",
+            no="Cancel",
+            default_yes=True,
+            checkbox="Don't ask again for large carts",
+        ),
+        parent,
     )
-    msg.setDefaultButton(QMessageBox.StandardButton.Yes)
-    yes = msg.button(QMessageBox.StandardButton.Yes)
-    if yes is not None:
-        yes.setText("Send Downloads")
-    no = msg.button(QMessageBox.StandardButton.No)
-    if no is not None:
-        no.setText("Cancel")
-
-    skip_cb = QCheckBox("Don't ask again for large carts")
-    msg.setCheckBox(skip_cb)
-
-    result = msg.exec()
-    if result != QMessageBox.StandardButton.Yes:
+    if not answer.yes:
         log.info("[GUI] Cart download confirm declined")
         return False
 
-    if skip_cb.isChecked():
+    if answer.checked:
         _session_skip = True
         try:
             from ofscraper.gui.utils.gui_settings import load_gui_settings, save_gui_settings
