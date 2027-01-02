@@ -11,32 +11,37 @@ from __future__ import annotations
 
 import base64
 import re
+import types
 
-from PyQt6 import sip
 from PyQt6.QtCore import QBuffer, QByteArray, QIODevice, Qt, QTimer
-from PyQt6.QtWidgets import (
-    QAbstractButton,
-    QAbstractSpinBox,
-    QApplication,
-    QComboBox,
-    QDateEdit,
-    QDialog,
-    QDoubleSpinBox,
-    QLabel,
-    QLineEdit,
-    QListWidget,
-    QMainWindow,
-    QMessageBox,
-    QPlainTextEdit,
-    QRadioButton,
-    QSlider,
-    QSpinBox,
-    QTabBar,
-    QTableView,
-    QTableWidget,
-    QTextEdit,
-    QWidget,
-)
+from PyQt6.QtWidgets import QApplication, QDialog, QMainWindow, QMessageBox
+from PyQt6 import QtWidgets as _qt
+
+from ofscraper.gui.core import describe as _describe
+from ofscraper.gui.core import widgets as _plain_widgets
+
+
+def _both(name):
+    """A kind of control: PyQt6's, and that of the pages without PyQt6."""
+    return tuple(getattr(m, name) for m in (_qt, _plain_widgets) if hasattr(m, name))
+
+
+QAbstractButton = _both("QAbstractButton")
+QAbstractSpinBox = _both("QAbstractSpinBox")
+QComboBox = _both("QComboBox")
+QDateEdit = _both("QDateEdit")
+QDoubleSpinBox = _both("QDoubleSpinBox")
+QLabel = _both("QLabel")
+QLineEdit = _both("QLineEdit")
+QListWidget = _both("QListWidget")
+QPlainTextEdit = _both("QPlainTextEdit")
+QRadioButton = _both("QRadioButton")
+QSlider = _both("QSlider")
+QSpinBox = _both("QSpinBox")
+QTabBar = (_qt.QTabBar, _plain_widgets.QTabWidget)
+QTableWidget = _both("QTableWidget")
+QTableView = (_qt.QTableView, _plain_widgets.QTableWidget)
+QTextEdit = _both("QTextEdit")
 
 # Like / Unlike act on the logged-in account
 _ACCOUNT_ACTION = re.compile(r"\b(un)?like(s|d)?\b", re.IGNORECASE)
@@ -56,11 +61,38 @@ class ToolError(Exception):
     """A tool couldn't do what was asked; the message says why."""
 
 
-def _alive(w) -> bool:
-    try:
-        return w is not None and not sip.isdeleted(w)
-    except Exception:
-        return False
+_alive = _describe._alive
+
+
+def _is_plain(w) -> bool:
+    return isinstance(w, _plain_widgets.QWidget)
+
+
+def _inside(top) -> list:
+    return top.findChildren(_plain_widgets.QWidget if _is_plain(top) else _qt.QWidget)
+
+
+def _table(w):
+    """(columns shown, {column: heading}, rows shown, text(row, column)) of a table."""
+    if _is_plain(w):
+        heads = {c: w.horizontalHeaderItem(c).text() for c in range(w.columnCount())}
+
+        def text(r, c):
+            return w.item(r, c).text() if w.item(r, c) is not None else ""
+
+        rows = w.rowCount()
+    else:
+        model = w.model()
+        heads = {c: str(model.headerData(c, Qt.Orientation.Horizontal) or "") for c in range(model.columnCount())}
+
+        def text(r, c):
+            return str(model.index(r, c).data() or "")
+
+        rows = model.rowCount()
+    return (
+        [c for c in heads if not w.isColumnHidden(c)], heads,
+        [r for r in range(rows) if not w.isRowHidden(r)], text,
+    )
 
 
 def _short(text, limit=MAX_TEXT) -> str:
@@ -86,7 +118,7 @@ def _form_label(w) -> str:
     parent = w.parentWidget()
     while parent is not None:
         layout = parent.layout()
-        if isinstance(layout, QFormLayout):
+        if isinstance(layout, (QFormLayout, _plain_widgets.QFormLayout)):
             label = layout.labelForField(w)
             if label is not None and hasattr(label, "text"):
                 return label.text()
@@ -114,7 +146,7 @@ def is_secret(w) -> bool:
     labelled or described as a token, cookie, password, webhook or key."""
     if not isinstance(w, _TEXT_FIELDS):
         return False
-    if isinstance(w, QLineEdit) and w.echoMode() != QLineEdit.EchoMode.Normal:
+    if isinstance(w, QLineEdit) and w.echoMode() != w.EchoMode.Normal:
         return True
     node = w
     while node is not None:
@@ -179,6 +211,7 @@ def _label(w) -> str:
 
 def _window_title(w) -> str:
     top = w.window()
+    top = getattr(top, "main_window", None) or top  # a page without PyQt6
     return top.windowTitle() or type(top).__name__
 
 
@@ -205,9 +238,8 @@ def _has_checkbox(item) -> bool:
     """A list item that shows a checkbox (Select Models). Every QListWidgetItem
     is "user checkable" by default, so the flag alone made `select` tick the
     Help page's page list."""
-    return bool(item.flags() & Qt.ItemFlag.ItemIsUserCheckable) and (
-        item.data(Qt.ItemDataRole.CheckStateRole) is not None
-    )
+    plain = isinstance(item, _plain_widgets.QListWidgetItem)
+    return _describe._has_box(_plain_widgets if plain else types.SimpleNamespace(Qt=Qt), item)
 
 
 class GuiTools:
@@ -231,9 +263,9 @@ class GuiTools:
         return handle
 
     def _windows(self):
-        """The visible top-level windows: the active modal one, then other
-        dialogs (the active one first; About is not modal), then main windows."""
-        found = []
+        """The visible top-level windows: dialogs without PyQt6 (the last one
+        opened first), the active modal one, then other dialogs (the active one first; About is not modal), then main windows."""
+        found = list(reversed(_plain_widgets.open_dialogs))
         modal = QApplication.activeModalWidget()
         if _alive(modal) and modal.isVisible():
             found.append(modal)
@@ -249,11 +281,15 @@ class GuiTools:
                 found.append(w)
         if _alive(self.window) and self.window not in found:
             found.append(self.window)
+        # the page shown, when it is one without PyQt6: part of the main window
+        view = self.window.current_view() if hasattr(self.window, "current_view") else None
+        if view is not None and self.window in found:
+            found.insert(found.index(self.window), view)
         return found
 
     def _controls(self, kinds=None):
         for top in self._windows():
-            for w in [top, *top.findChildren(QWidget)]:
+            for w in [top, *_inside(top)]:
                 if not _alive(w) or not w.isVisible():
                     continue
                 # a dialog owned by the main window is its own window: its
@@ -334,8 +370,8 @@ class GuiTools:
             item["options"] = [w.itemText(i) for i in range(min(w.count(), 30))]
         if isinstance(w, QTabBar):
             item["current"] = w.tabText(w.currentIndex()).replace("&", "")
-        if isinstance(w, QTableView) and w.model() is not None:
-            item["rows"] = w.model().rowCount()
+        if isinstance(w, QTableView) and (_is_plain(w) or w.model() is not None):
+            item["rows"] = w.rowCount() if _is_plain(w) else w.model().rowCount()
         tip = w.toolTip()
         if tip:
             item["tooltip"] = _short(tip, 120)
@@ -372,8 +408,8 @@ class GuiTools:
             out["loading_models"] = cd.is_model_fetch_active()
         except Exception:
             pass
-        out["windows"] = [_short(_window_title(w), 60) for w in self._windows()]
-        modal = QApplication.activeModalWidget()
+        out["windows"] = list(dict.fromkeys(_short(_window_title(w), 60) for w in self._windows()))
+        modal = next(reversed(_plain_widgets.open_dialogs), None) or QApplication.activeModalWidget()
         if _alive(modal):
             out["modal_dialog"] = _short(modal.windowTitle() or type(modal).__name__, 60)
         return out
@@ -393,24 +429,15 @@ class GuiTools:
     def read(self, control, offset=0, max_rows=50):
         w = self._find(control)
         if isinstance(w, QTableView):
-            model = w.model()
-            if model is None:
+            if not _is_plain(w) and w.model() is None:
                 return {"rows": []}
-            cols = model.columnCount()
-            headers = [str(model.headerData(c, Qt.Orientation.Horizontal) or "") for c in range(cols)]
-            shown = [c for c in range(cols) if not w.isColumnHidden(c)]
-            rows, skipped = [], 0
-            for r in range(model.rowCount()):
-                if w.isRowHidden(r):  # left out by the table's filters
-                    continue
-                if skipped < offset:
-                    skipped += 1
-                    continue
-                rows.append({headers[c] or str(c): _short(model.index(r, c).data() or "", 120) for c in shown})
-                if len(rows) >= max_rows:
-                    break
-            visible = sum(1 for r in range(model.rowCount()) if not w.isRowHidden(r))
-            return {"total_rows": model.rowCount(), "visible_rows": visible, "offset": offset, "rows": rows}
+            columns, heads, shown, text = _table(w)  # rows as the filters leave them
+            rows = [
+                {heads[c] or str(c): _short(text(r, c), 120) for c in columns}
+                for r in shown[offset:offset + max(1, max_rows)]
+            ]
+            total = w.rowCount() if _is_plain(w) else w.model().rowCount()
+            return {"total_rows": total, "visible_rows": len(shown), "offset": offset, "rows": rows}
         if isinstance(w, (QPlainTextEdit, QTextEdit)):
             if is_secret(w):
                 return {"secret": True, "text": _label(w)}
@@ -424,7 +451,7 @@ class GuiTools:
                     continue
                 entry = {"row": i, "text": item.text()}
                 if _has_checkbox(item):
-                    entry["checked"] = item.checkState() == Qt.CheckState.Checked
+                    entry["checked"] = item.checkState().name == "Checked"
                 items.append(entry)
             return {"items": items}
         return self._describe(w, _kind(w) or type(w).__name__)
@@ -433,7 +460,7 @@ class GuiTools:
         from ofscraper.gui.widgets.console_log import ConsoleLogWidget
 
         for top in self._windows():
-            for log_widget in top.findChildren(ConsoleLogWidget):
+            for log_widget in ([] if _is_plain(top) else top.findChildren(ConsoleLogWidget)):
                 if _alive(log_widget) and log_widget.isVisible():
                     text = log_widget.text_edit.toPlainText().splitlines()
                     return {"text": "\n".join(text[-max(1, int(lines)):])}
@@ -448,14 +475,10 @@ class GuiTools:
         for w, _kind_name in self._controls():
             if needle in _label(w).lower():
                 return True
-            if isinstance(w, QTableView) and w.model() is not None:
-                model = w.model()
-                for r in range(min(model.rowCount(), 500)):
-                    if w.isRowHidden(r):
-                        continue
-                    for c in range(model.columnCount()):
-                        if needle in str(model.index(r, c).data() or "").lower():
-                            return True
+            if isinstance(w, QTableView) and (_is_plain(w) or w.model() is not None):
+                columns, _heads, shown, text = _table(w)
+                if any(needle in text(r, c).lower() for r in shown[:500] for c in columns):
+                    return True
         return False
 
     def screenshot(self, window=None, max_width=1600, main_window=False):
@@ -522,10 +545,10 @@ class GuiTools:
                 return "the Authentication page is open"
         if _SECRET_AREA.search(type(top).__name__):
             return "this is a login window"
-        for w in top.findChildren(QWidget):
+        for w in _inside(top):
             if not (_alive(w) and w.isVisible() and isinstance(w, _TEXT_FIELDS) and is_secret(w)):
                 continue
-            if isinstance(w, QLineEdit) and w.echoMode() != QLineEdit.EchoMode.Normal:
+            if isinstance(w, QLineEdit) and w.echoMode() != w.EchoMode.Normal:
                 continue  # shown as dots
             text = w.text() if isinstance(w, QLineEdit) else w.toPlainText()
             if text and not _privacy_mask(text):
@@ -626,7 +649,7 @@ class GuiTools:
                     # a list of checkboxes (Select Models): choosing ticks it
                     def tick(i=i, item=item):
                         w.setCurrentRow(i)
-                        item.setCheckState(Qt.CheckState.Checked)
+                        item.setCheckState(type(item.checkState()).Checked)
                     self._later(tick)
                     return f"ticked {_short(item.text(), 60)!r}"
                 self._later(lambda i=i: w.setCurrentRow(i))
@@ -657,9 +680,27 @@ class GuiTools:
         if seq.isEmpty():
             raise ToolError(f"unknown key {key!r} (e.g. Return, Escape, Ctrl+A)")
         combo = seq[0]
-        target = self._find(control) if control else (QApplication.focusWidget() or self._windows()[0])
+        target = self._find(control) if control else None
+        if _is_plain(target) or (target is None and _plain_widgets.open_dialogs):
+            self._later(lambda: self._press_plain(target, str(key).lower()))
+            return f"pressed {key}"
+        target = target or QApplication.focusWidget() or self._windows()[0]
         self._later(lambda: QTest.keyClick(target, combo.key(), combo.keyboardModifiers()))
         return f"pressed {key}"
+
+    @staticmethod
+    def _press_plain(target, key):
+        """Enter and Escape, in a page or dialog without PyQt6."""
+        top = target.window() if target is not None else _plain_widgets.open_dialogs[-1]
+        if key in ("return", "enter"):
+            if isinstance(target, _plain_widgets.QLineEdit):
+                target.press_enter()
+            elif isinstance(target, _plain_widgets.QAbstractButton):
+                target.click()
+            elif isinstance(top, _plain_widgets.QDialog):
+                top.press_default()
+        elif key in ("escape", "esc") and isinstance(top, _plain_widgets.QDialog):
+            top.close()
 
 
 # --- MCP descriptions ---------------------------------------------------------------

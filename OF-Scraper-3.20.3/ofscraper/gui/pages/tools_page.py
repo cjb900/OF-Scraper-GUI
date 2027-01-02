@@ -19,27 +19,31 @@ from __future__ import annotations
 import logging
 import threading
 
-from PyQt6.QtCore import QObject, QProcess, QProcessEnvironment, Qt, pyqtSlot
-from PyQt6.QtGui import QFont
-from PyQt6.QtWidgets import (
+from ofscraper.gui.signals import app_signals
+from ofscraper.gui.utils import tools_runner as tr
+from ofscraper.gui.toolkit import (
+    apply_font,
+    pyqtSlot,
     QCheckBox,
     QComboBox,
     QFileDialog,
+    QFont,
     QFormLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QMessageBox,
+    QObject,
     QPlainTextEdit,
+    QProcess,
+    QProcessEnvironment,
     QPushButton,
+    Qt,
     QVBoxLayout,
     QWidget,
+    style_page_title,
+    StyledButton,
 )
-
-from ofscraper.gui.signals import app_signals
-from ofscraper.gui.utils import tools_runner as tr
-from ofscraper.gui.utils.ui_scale import apply_font, style_page_title
-from ofscraper.gui.widgets.styled_button import StyledButton
 
 log = logging.getLogger("shared")
 

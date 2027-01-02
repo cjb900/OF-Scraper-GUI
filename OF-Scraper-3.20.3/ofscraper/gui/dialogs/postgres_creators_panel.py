@@ -10,8 +10,12 @@ from __future__ import annotations
 
 import logging
 
-from PyQt6.QtCore import Qt, QThreadPool
-from PyQt6.QtWidgets import (
+from ofscraper.gui.signals import app_signals
+from ofscraper.gui.styles import c
+from ofscraper.gui.utils import postgres_creators as data
+from ofscraper.gui.utils import postgres_setup as pg
+from ofscraper.gui.utils.privacy_mode import is_privacy_mode, mask_username
+from ofscraper.gui.toolkit import (
     QAbstractItemView,
     QCheckBox,
     QComboBox,
@@ -22,19 +26,15 @@ from PyQt6.QtWidgets import (
     QLineEdit,
     QMessageBox,
     QSplitter,
+    Qt,
     QTableWidget,
     QTableWidgetItem,
+    QThreadPool,
     QVBoxLayout,
     QWidget,
+    StyledButton,
+    Worker,
 )
-
-from ofscraper.gui.signals import app_signals
-from ofscraper.gui.styles import c
-from ofscraper.gui.utils import postgres_creators as data
-from ofscraper.gui.utils import postgres_setup as pg
-from ofscraper.gui.utils.privacy_mode import is_privacy_mode, mask_username
-from ofscraper.gui.utils.thread_worker import Worker
-from ofscraper.gui.widgets.styled_button import StyledButton
 
 log = logging.getLogger("shared")
 

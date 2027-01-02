@@ -4,6 +4,8 @@ own --live-watch recorder, gui/utils/live_recorder.py and pages/live_page.py).""
 import asyncio
 import copy
 import json
+import pathlib
+import sys
 import threading
 import time
 from unittest import mock
@@ -373,3 +375,42 @@ def test_the_status_says_everyone_when_the_site_lists_nobody(qapp, restore_args,
         rec.stop()
         _wait(qapp, lambda: not rec.running())
         page.deleteLater()
+
+
+def test_an_onlyfans_recording_and_its_mp4_count_as_one_file(qapp, restore_args, stored, monkeypatch):
+    from ofscraper.classes.live_tui.state import StreamRowState
+    from ofscraper.gui.pages.live_page import LivePage
+
+    page = LivePage()
+    try:
+        for paths, shown in ((["a_1.mkv", "a_1.mp4"], "1"), (["a_1.mp4", "a_2.mp4"], "2"), ([], "")):
+            entry = StreamRowState("1", "onlyfans", "1", "alice")
+            entry.part_paths = [pathlib.Path("/x") / p for p in paths]
+            monkeypatch.setattr(page.recorder, "rows", lambda: [entry])
+            page._refresh()
+            assert page.table.item(0, 4).text() == shown
+    finally:
+        page.deleteLater()
+
+
+def test_stopping_a_fansly_recording_lets_ffmpeg_finish_at_once():
+    """Since Python 3.12 its stdin was closed too early for the "q"."""
+    from ofscraper.sites.fansly.live import run_ffmpeg
+
+    # like ffmpeg: goes on after stdin ends, stops on "q"
+    code = ("import sys, time\n"
+            "for line in sys.stdin:\n"
+            "    if line.strip() == 'q': sys.exit(0)\n"
+            "time.sleep(60)\n")
+
+    async def record():
+        stop = asyncio.Event()
+        running = asyncio.ensure_future(run_ffmpeg([sys.executable, "-c", code], stop))
+        await asyncio.sleep(0.3)
+        assert not running.done()
+        began = time.monotonic()
+        stop.set()
+        return await running, time.monotonic() - began
+
+    code_, took = asyncio.run(record())
+    assert code_ == 0 and took < 10

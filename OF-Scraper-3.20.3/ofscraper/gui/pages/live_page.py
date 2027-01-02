@@ -483,7 +483,8 @@ class LivePage(QWidget):
         now = time.time()
         self.table.setRowCount(len(rows))
         for r, entry in enumerate(rows):
-            files = len(entry.part_paths)
+            # OnlyFans' .mkv and the .mp4 made from it are one file
+            files = len({p.with_suffix("") for p in entry.part_paths})
             values = (
                 mask_username(entry.username),
                 status_text(entry),

@@ -656,72 +656,33 @@ def test_help_pictures_are_sent_at_the_size_they_are_drawn(tmp_path):
     assert len(sent) == 1
 
 
-def test_help_links_and_search_move_the_native_page(monkeypatch):
+def test_find_goes_on_from_a_jump_and_says_when_nothing_is_found():
+    """In the PyQt6 window; test_plain_pages.py has the Rust one's."""
     pytest.importorskip("PyQt6")
     from PyQt6.QtWidgets import QApplication
 
-    from ofscraper.gui import rust_bridge
     from ofscraper.gui.pages import help_page
 
     app = QApplication.instance() or QApplication([])
-    monkeypatch.setattr(help_page.HelpPage, "_scroll_to_name", help_page.HelpPage._scroll_to_name)
-    monkeypatch.setattr(help_page.HelpBrowser, "find", help_page.HelpBrowser.find)
-    sent = []
-    me = types.SimpleNamespace(
-        app=app, _help_jump=None, link=types.SimpleNamespace(send=sent.append),
-        describe=types.SimpleNamespace(ident=lambda w: 7),
-    )
-    rust_bridge.RustBridge._install_help_hooks(me)
-    viewer = help_page.HelpBrowser()
-    viewer.setHtml('<h2><a name="set-up"></a>Set up</h2><p>Use the <b>right</b> button.</p>')
-    page = types.SimpleNamespace(
-        viewer=viewer, _rendered=types.SimpleNamespace(anchors={"old": "set-up"}),
-        _scroll_to_anchor_manual=lambda *a: True,
-    )
-    help_page.HelpPage._scroll_to_name(page, "set-up", 12)  # only keeps its place
-    rust_bridge.RustBridge._send_jump(me)
-    help_page.HelpPage._scroll_to_name(page, "old")
-    rust_bridge.RustBridge._send_jump(me)
-    assert viewer.find("right")
-    rust_bridge.RustBridge._send_jump(me)
-    assert sent == [
-        {"e": "jump", "id": 7, "name": "set-up"},
-        {"e": "jump", "id": 7, "text": "Use the right button.", "nth": 0},
-    ]
-
-
-def test_find_goes_on_from_a_jump_and_says_when_nothing_is_found(monkeypatch):
-    pytest.importorskip("PyQt6")
-    from PyQt6.QtWidgets import QApplication
-
-    from ofscraper.gui import rust_bridge
-    from ofscraper.gui.pages import help_page
-
-    app = QApplication.instance() or QApplication([])
-    monkeypatch.setattr(help_page.HelpPage, "_scroll_to_name", help_page.HelpPage._scroll_to_name)
-    monkeypatch.setattr(help_page.HelpBrowser, "find", help_page.HelpBrowser.find)
-    me = types.SimpleNamespace(app=app, _help_jump=None)
-    rust_bridge.RustBridge._install_help_hooks(me)
     page = help_page.HelpPage()
-    page._rendered = None
     page.viewer.setHtml('<ul><li>Docker</li></ul><p>x</p><h2><a name="d"></a>Docker</h2><p>Docker too</p>')
     page._scroll_to_name("d")
     page.find_edit.setText("docker")
 
-    def found():
-        page._find()
-        return me._help_jump[1]
+    def found(backward=False):
+        page._find(backward)
+        return page.viewer.textCursor().block().blockNumber()
 
-    assert found() == {"text": "Docker", "nth": 1}  # the heading, not the list above it
-    assert found() == {"text": "Docker too", "nth": 0}
-    assert found() == {"text": "Docker", "nth": 0}  # round to the top
+    assert [found(), found(), found()] == [2, 3, 0]  # round to the top
+    assert found(True) == 3
     assert page.find_result.isHidden()
     page.find_edit.setText("nothing like it")
-    assert found() == {"text": "", "nth": 0}
+    found()
     assert not page.find_result.isHidden() and not page.viewer.textCursor().hasSelection()
     page.find_edit.setText("docker")
     assert page.find_result.isHidden()
     page.deleteLater()
+    assert app is not None
 
 
 def test_clicking_a_profile_selects_it(tmp_path, monkeypatch):

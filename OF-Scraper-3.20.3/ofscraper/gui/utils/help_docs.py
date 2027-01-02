@@ -13,8 +13,6 @@ HTML subset QTextBrowser understands:
 - ``> [!WARNING]`` style alerts become a coloured box;
 - pictures load from GitHub (relative paths from the repository's raw files)
   into a cache, and show their description text until loaded or when offline.
-
-Nothing here needs a running QApplication except ``HelpImageCache``.
 """
 
 from __future__ import annotations
@@ -31,6 +29,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 from urllib.parse import quote, unquote, urlsplit
+
+from ofscraper.gui.core.events import Signal
 
 log = logging.getLogger("shared")
 
@@ -323,9 +323,7 @@ def _image_html(attr_text: str, current: str, base_width: int, state: ImageState
     if not width:
         width = natural_w or base_width
     width = max(16, min(width, base_width))
-    from PyQt6.QtCore import QUrl
-
-    src = QUrl.fromLocalFile(path).toString()
+    src = Path(path).absolute().as_uri()
     return f'<img data-done="1" src="{html.escape(src)}" width="{width}" alt="{html.escape(html.unescape(alt))}">'
 
 
@@ -496,104 +494,94 @@ def _image_size(path: Path) -> tuple[int, int] | None:
     return None
 
 
-try:
-    from PyQt6.QtCore import QObject, pyqtSignal
+class HelpImageCache:
+    """Downloads doc pictures in the background and keeps them on disk.
 
-    class HelpImageCache(QObject):
-        """Downloads doc pictures in the background and keeps them on disk.
+    Files live in ``<config>/gui_help_cache/<patch id>/``; a new patch
+    starts a fresh folder (pictures may have been retaken) and removes
+    the old ones. ``changed`` fires (in the GUI thread) when a picture
+    arrives or fails.
+    """
 
-        Files live in ``<config>/gui_help_cache/<patch id>/``; a new patch
-        starts a fresh folder (pictures may have been retaken) and removes
-        the old ones. ``changed`` fires (in the GUI thread) when a picture
-        arrives or fails.
-        """
+    changed = Signal()
+    _done = Signal(str, str)  # url, local path ("" = failed)
 
-        changed = pyqtSignal()
-        _done = pyqtSignal(str, str)  # url, local path ("" = failed)
+    def __init__(self, cache_dir: Path | None = None, fetch=None):
+        base = Path(cache_dir) if cache_dir else default_cache_dir()
+        self._dir = base / _patch_id()
+        self._fetch = fetch or _fetch
+        self._ready: dict[str, tuple[str, tuple[int, int] | None]] = {}
+        self._failed: set[str] = set()
+        self._pending: set[str] = set()
+        self._lock = threading.Lock()
+        self._pool: ThreadPoolExecutor | None = None
+        self._done.connect(self._on_done)
+        try:
+            if base.is_dir():
+                for old in base.iterdir():
+                    if old.is_dir() and old.name != self._dir.name:
+                        shutil.rmtree(old, ignore_errors=True)
+        except Exception:
+            pass
 
-        def __init__(self, cache_dir: Path | None = None, fetch=None, parent=None):
-            super().__init__(parent)
-            base = Path(cache_dir) if cache_dir else default_cache_dir()
-            self._dir = base / _patch_id()
-            self._fetch = fetch or _fetch
-            self._ready: dict[str, tuple[str, tuple[int, int] | None]] = {}
-            self._failed: set[str] = set()
-            self._pending: set[str] = set()
-            self._lock = threading.Lock()
-            self._pool: ThreadPoolExecutor | None = None
-            self._done.connect(self._on_done)
-            try:
-                if base.is_dir():
-                    for old in base.iterdir():
-                        if old.is_dir() and old.name != self._dir.name:
-                            shutil.rmtree(old, ignore_errors=True)
-            except Exception:
-                pass
+    def _file_for(self, url: str) -> Path:
+        ext = posixpath.splitext(urlsplit(url).path)[1].lower()
+        if ext not in (".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"):
+            ext = ".img"
+        return self._dir / (hashlib.sha1(url.encode("utf-8")).hexdigest() + ext)
 
-        def _file_for(self, url: str) -> Path:
-            ext = posixpath.splitext(urlsplit(url).path)[1].lower()
-            if ext not in (".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"):
-                ext = ".img"
-            return self._dir / (hashlib.sha1(url.encode("utf-8")).hexdigest() + ext)
+    def state(self, url: str) -> tuple:
+        if url in self._ready:
+            path, size = self._ready[url]
+            return "ready", path, size
+        if url in self._failed:
+            return "failed", "", None
+        f = self._file_for(url)
+        if f.is_file() and f.stat().st_size > 0:
+            size = _image_size(f)
+            if size:
+                self._ready[url] = (str(f), size)
+                return "ready", str(f), size
+        return "pending", "", None
 
-        def state(self, url: str) -> tuple:
-            if url in self._ready:
-                path, size = self._ready[url]
-                return "ready", path, size
-            if url in self._failed:
-                return "failed", "", None
-            f = self._file_for(url)
-            if f.is_file() and f.stat().st_size > 0:
-                size = _image_size(f)
-                if size:
-                    self._ready[url] = (str(f), size)
-                    return "ready", str(f), size
-            return "pending", "", None
-
-        def request(self, urls) -> None:
-            for url in urls:
-                with self._lock:
-                    if url in self._pending or url in self._ready or url in self._failed:
-                        continue
-                    self._pending.add(url)
-                if self._pool is None:
-                    self._pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="help-img")
-                self._pool.submit(self._work, url)
-
-        def retry_failed(self) -> None:
-            self._failed.clear()
-
-        def _work(self, url: str) -> None:
-            path = ""
-            try:
-                data = self._fetch(url)
-                f = self._file_for(url)
-                f.parent.mkdir(parents=True, exist_ok=True)
-                tmp = f.with_suffix(f.suffix + ".part")
-                tmp.write_bytes(data)
-                tmp.replace(f)
-                path = str(f)
-            except Exception as e:
-                log.debug(f"[GUI] Help picture not loaded ({url}): {e}")
-            try:
-                self._done.emit(url, path)
-            except RuntimeError:
-                pass  # cache object already gone
-
-        def _on_done(self, url: str, path: str) -> None:
+    def request(self, urls) -> None:
+        for url in urls:
             with self._lock:
-                self._pending.discard(url)
-            size = _image_size(Path(path)) if path else None
-            if path and size:
-                self._ready[url] = (path, size)
-            else:
-                self._failed.add(url)
-            self.changed.emit()
+                if url in self._pending or url in self._ready or url in self._failed:
+                    continue
+                self._pending.add(url)
+            if self._pool is None:
+                self._pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="help-img")
+            self._pool.submit(self._work, url)
 
-        def shutdown(self) -> None:
-            if self._pool is not None:
-                self._pool.shutdown(wait=False, cancel_futures=True)
-                self._pool = None
+    def retry_failed(self) -> None:
+        self._failed.clear()
 
-except ImportError:  # pragma: no cover - PyQt6 is always there in the GUI
-    HelpImageCache = None  # type: ignore
+    def _work(self, url: str) -> None:
+        path = ""
+        try:
+            data = self._fetch(url)
+            f = self._file_for(url)
+            f.parent.mkdir(parents=True, exist_ok=True)
+            tmp = f.with_suffix(f.suffix + ".part")
+            tmp.write_bytes(data)
+            tmp.replace(f)
+            path = str(f)
+        except Exception as e:
+            log.debug(f"[GUI] Help picture not loaded ({url}): {e}")
+        self._done.emit(url, path)
+
+    def _on_done(self, url: str, path: str) -> None:
+        with self._lock:
+            self._pending.discard(url)
+        size = _image_size(Path(path)) if path else None
+        if path and size:
+            self._ready[url] = (path, size)
+        else:
+            self._failed.add(url)
+        self.changed.emit()
+
+    def shutdown(self) -> None:
+        if self._pool is not None:
+            self._pool.shutdown(wait=False, cancel_futures=True)
+            self._pool = None

@@ -345,7 +345,15 @@ async def run_ffmpeg(cmd: list, stop: asyncio.Event = None, proxy: str = None) -
         stderr=asyncio.subprocess.PIPE,
         env=ffmpeg_env(proxy) if proxy else None,
     )
-    waiter = asyncio.ensure_future(proc.communicate())
+
+    async def finished():
+        # not communicate(): since Python 3.12 it closes stdin at once, and the
+        # "q" below never reached ffmpeg, which was killed 15 seconds later
+        err = await proc.stderr.read()
+        await proc.wait()
+        return err
+
+    waiter = asyncio.ensure_future(finished())
     stopper = asyncio.ensure_future(stop.wait()) if stop else None
     try:
         done, _ = await asyncio.wait(
@@ -363,7 +371,7 @@ async def run_ffmpeg(cmd: list, stop: asyncio.Event = None, proxy: str = None) -
             except asyncio.TimeoutError:
                 proc.kill()
                 await waiter
-        _, err = waiter.result()
+        err = waiter.result()
         if proc.returncode and err:
             log.debug(f"ffmpeg live: {strip_queries(err.decode(errors='replace'))[-500:]}")
         return proc.returncode

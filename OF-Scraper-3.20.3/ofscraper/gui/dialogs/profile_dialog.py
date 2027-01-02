@@ -2,23 +2,24 @@ import logging
 import pathlib
 import shutil
 
-from PyQt6.QtCore import Qt
-from PyQt6.QtGui import QColor, QFont
-from PyQt6.QtWidgets import (
+from ofscraper.gui.signals import app_signals
+from ofscraper.gui.styles import c
+from ofscraper.gui.toolkit import (
+    apply_font,
+    QColor,
+    QFont,
     QHBoxLayout,
     QInputDialog,
     QLabel,
     QListWidget,
     QListWidgetItem,
     QMessageBox,
+    Qt,
     QVBoxLayout,
     QWidget,
+    style_page_title,
+    StyledButton,
 )
-
-from ofscraper.gui.signals import app_signals
-from ofscraper.gui.utils.ui_scale import apply_font, style_page_title
-from ofscraper.gui.styles import c
-from ofscraper.gui.widgets.styled_button import StyledButton
 
 log = logging.getLogger("shared")
 

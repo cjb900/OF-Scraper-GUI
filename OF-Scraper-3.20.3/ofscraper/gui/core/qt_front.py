@@ -3,7 +3,7 @@ in ``gui/core`` may import PyQt6."""
 from __future__ import annotations
 
 from PyQt6 import sip
-from PyQt6.QtCore import QCoreApplication, QObject, Qt, QTimer, pyqtSignal
+from PyQt6.QtCore import QCoreApplication, QEventLoop, QObject, Qt, QTimer, pyqtSignal
 from PyQt6.QtWidgets import QApplication, QCheckBox, QMessageBox
 
 from ofscraper.gui.core.ask import Answer, Question
@@ -31,6 +31,12 @@ class _Runner(QObject):
             QTimer.singleShot(ms, lambda: handle.run())
         else:
             handle.run()
+
+    def on_quit(self, fn) -> None:
+        QCoreApplication.instance().aboutToQuit.connect(fn)
+
+    def nested(self) -> QEventLoop:
+        return QEventLoop()
 
     def post(self, fn) -> Handle:
         return self.call_later(0, fn)

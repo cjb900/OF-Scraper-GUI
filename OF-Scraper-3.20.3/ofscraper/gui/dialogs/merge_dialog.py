@@ -1,9 +1,13 @@
 import asyncio
 import logging
 
-from PyQt6.QtCore import Qt
-from PyQt6.QtGui import QFont
-from PyQt6.QtWidgets import (
+from ofscraper.gui.dialogs.postgres_creators_panel import PostgresCreatorsPanel
+from ofscraper.gui.dialogs.postgres_panel import PostgresPanel
+from ofscraper.gui.signals import app_signals
+from ofscraper.gui.utils.privacy_mode import MaskedPathFields, redact_log_message
+from ofscraper.gui.styles import c
+from ofscraper.gui.toolkit import (
+    AsyncWorker,
     QFileDialog,
     QHBoxLayout,
     QLabel,
@@ -11,16 +15,12 @@ from PyQt6.QtWidgets import (
     QMessageBox,
     QPlainTextEdit,
     QTabWidget,
+    QThreadPool,
     QVBoxLayout,
     QWidget,
+    style_page_title,
+    StyledButton,
 )
-
-from ofscraper.gui.signals import app_signals
-from ofscraper.gui.utils.privacy_mode import MaskedPathFields, redact_log_message
-from ofscraper.gui.utils.ui_scale import apply_font, style_page_title
-from ofscraper.gui.styles import c
-from ofscraper.gui.utils.thread_worker import AsyncWorker
-from ofscraper.gui.widgets.styled_button import StyledButton
 
 log = logging.getLogger("shared")
 
@@ -53,12 +53,8 @@ class MergePage(QWidget):
         layout.setContentsMargins(4, 12, 4, 4)
         layout.setSpacing(16)
 
-        from ofscraper.gui.dialogs.postgres_panel import PostgresPanel
-
         self.postgres_panel = PostgresPanel()
         self.tabs.addTab(self.postgres_panel, "PostgreSQL")
-
-        from ofscraper.gui.dialogs.postgres_creators_panel import PostgresCreatorsPanel
 
         self.creators_panel = PostgresCreatorsPanel()
         self.tabs.addTab(self.creators_panel, "PostgreSQL creators")
@@ -200,8 +196,6 @@ class MergePage(QWidget):
         app_signals.status_message.emit("Merge in progress...")
 
         # Run merge in background thread
-        from PyQt6.QtCore import QThreadPool
-
         self._merge_worker = AsyncWorker(self._run_merge, source, dest)
         self._merge_worker.signals.finished.connect(self._on_merge_finished)
         self._merge_worker.signals.error.connect(self._on_merge_error)

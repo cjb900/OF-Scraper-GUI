@@ -64,6 +64,7 @@ class MainLoop:
         self._heap: list = []
         self._order = itertools.count()
         self._quit = False
+        self._at_quit: list = []
 
     def post(self, fn) -> Handle:
         return self.call_later(0, fn)
@@ -91,12 +92,25 @@ class MainLoop:
             handle.run()
         return len(due)
 
+    def nested(self) -> _Nested:
+        return _Nested(self)
+
     def run(self) -> None:
         """Run until ``quit``."""
-        while True:
+        self.run_while(lambda: True)
+        self._quit = False
+        at_quit, self._at_quit = self._at_quit, []
+        for fn in at_quit:
+            Handle(fn).run()
+
+    def on_quit(self, fn) -> None:
+        self._at_quit.append(fn)
+
+    def run_while(self, going) -> None:
+        """Run while ``going()``, and no longer than until ``quit``."""
+        while going():
             with self._cond:
                 if self._quit:
-                    self._quit = False
                     return
                 wait = self._heap[0][0] - time.monotonic() if self._heap else None
                 if wait is None or wait > 0:
@@ -108,6 +122,21 @@ class MainLoop:
         with self._cond:
             self._quit = True
             self._cond.notify_all()
+
+
+class _Nested:
+    """Waiting inside a call (an open dialog) while everything else goes on."""
+
+    def __init__(self, loop: MainLoop):
+        self._loop = loop
+        self._done = False
+
+    def exec(self) -> None:
+        self._loop.run_while(lambda: not self._done)
+
+    def quit(self) -> None:
+        self._done = True
+        self._loop.post(lambda: None)  # wakes the loop
 
 
 def current():
@@ -132,6 +161,16 @@ def post(fn):
 def call_later(ms: float, fn):
     """Run ``fn`` on the main thread in ``ms`` milliseconds."""
     return current().call_later(ms, fn)
+
+
+def nested():
+    """Something to wait on inside a call: ``exec()`` returns after ``quit()``."""
+    return current().nested()
+
+
+def on_quit(fn) -> None:
+    """Run ``fn`` when the GUI closes."""
+    current().on_quit(fn)
 
 
 class Timer:

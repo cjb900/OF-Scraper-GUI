@@ -19,6 +19,7 @@ import socket
 import re
 import threading
 import time
+import types
 from collections import deque
 
 from PyQt6 import sip
@@ -51,19 +52,22 @@ from PyQt6.QtWidgets import (
     QSplitter,
     QStackedWidget,
     QTableWidget,
+    QTableWidgetItem,
     QTabWidget,
     QTextBrowser,
     QTextEdit,
     QWidget,
 )
 
+from ofscraper.gui.core import describe, widgets
+from ofscraper.gui.core.describe import _alive, _plain
+
 log = logging.getLogger("shared")
 
 ENV_RUST = "OFSC_GUI_RUST"
 TICK_MS = 120
-MAX_TABLE_ROWS = 500
+PLAIN_IDS = 1_000_000  # core.widgets controls are numbered from here
 FACES_AT_ONCE = 60  # creators' pictures sent per tick
-MAX_HTML = 2_000_000
 LOG_LINES = 1500  # at most, at a time
 LOG_KEPT = 3000  # to send again when Privacy mode changes
 
@@ -204,368 +208,18 @@ def restore_environment() -> None:
 
 # --- describing widgets ----------------------------------------------------------------
 
-
-def _alive(w) -> bool:
-    try:
-        return w is not None and not sip.isdeleted(w)
-    except Exception:
-        return False
+# the classes of the pages that are still PyQt6's
+_QT = types.SimpleNamespace(**{k: v for k, v in globals().items() if k.startswith("Q")})
 
 
-def _plain(text) -> str:
-    """Button and label text without Qt's & shortcuts."""
-    return str(text or "").replace("&&", "\0").replace("&", "").replace("\0", "&")
-
-
-class Describer:
-    """Turns widgets into nodes, and remembers which widget each id is."""
-
+class Describer(describe.Describer):
     def __init__(self, custom=None):
-        self.widgets: dict = {}
-        self.custom = custom or {}  # {class name: function(widget, id) -> node or None}
-        self.skip: list = []  # left out: the Rust window draws its own
-        self._next = 1
-
-    def begin(self) -> None:
-        self.widgets = {}
-
-    def ident(self, w) -> int:
-        number = w.property("_rust_id")
-        if not number:
-            number = self._next
-            self._next += 1
-            w.setProperty("_rust_id", number)
-        self.widgets[number] = w
-        return int(number)
-
-    # --- layouts
-
-    def layout(self, layout) -> dict | None:
-        if isinstance(layout, QFormLayout):
-            rows = []
-            for r in range(layout.rowCount()):
-                label = self.item(layout.itemAt(r, QFormLayout.ItemRole.LabelRole))
-                field = self.item(layout.itemAt(r, QFormLayout.ItemRole.FieldRole))
-                whole = self.item(layout.itemAt(r, QFormLayout.ItemRole.SpanningRole))
-                if field is None and label is None:
-                    if whole is not None:
-                        rows.append([None, whole])
-                elif not layout.isRowVisible(r):
-                    continue
-                else:
-                    rows.append([label, field])
-            return {"t": "form", "rows": rows} if rows else None
-        if isinstance(layout, QGridLayout):
-            cells = []
-            for i in range(layout.count()):
-                node = self.item(layout.itemAt(i))
-                if node is not None and node.get("t") != "space":
-                    cells.append([*layout.getItemPosition(i), node])
-            return {"t": "grid", "cells": cells} if cells else None
-        nodes = []
-        for i in range(layout.count()):
-            node = self.item(layout.itemAt(i))
-            if node is not None:
-                nodes.append(node)
-        if isinstance(layout, QHBoxLayout):
-            kind = "row"
-        elif type(layout).__name__ == "FlowLayout":
-            kind = "flow"
-        else:
-            kind = "col"
-            nodes = [n for n in nodes if n.get("t") != "space"]
-        if not any(n.get("t") != "space" for n in nodes):
-            return None
-        return nodes[0] if len(nodes) == 1 else {"t": kind, "c": nodes}
-
-    def item(self, item) -> dict | None:
-        if item is None:
-            return None
-        if item.widget() is not None:
-            return self.widget(item.widget())
-        if item.layout() is not None:
-            return self.layout(item.layout())
-        return {"t": "space"}
-
-    # --- widgets
-
-    def widget(self, w) -> dict | None:
-        if not _alive(w) or w.isHidden() or w in self.skip:
-            return None
-        number = self.ident(w)
-        custom = self.custom.get(type(w).__name__)
-        if custom is not None:
-            return custom(w, number)
-        node = self._control(w, number)
-        if node is not None:
-            if not w.isEnabled():
-                node["off"] = 1
-            tip = w.toolTip()
-            if tip:
-                node["tip"] = tip
-            return node
-        return self._container(w, number)
-
-    def _container(self, w, number) -> dict | None:
-        if isinstance(w, QGroupBox):
-            inner = self.layout(w.layout()) if w.layout() else None
-            node = {"t": "group", "id": number, "title": _plain(w.title()), "c": [inner] if inner else []}
-            if w.isCheckable():
-                node["on"] = w.isChecked()
-            return node
-        if isinstance(w, QScrollArea):
-            return self.widget(w.widget()) if w.widget() is not None else None
-        if isinstance(w, QStackedWidget):
-            return self.widget(w.currentWidget()) if w.currentWidget() is not None else None
-        if isinstance(w, QTabWidget):
-            current = self.widget(w.currentWidget()) if w.currentWidget() is not None else None
-            return {
-                "t": "tabs", "id": number, "at": w.currentIndex(),
-                "names": [_plain(w.tabText(i)) for i in range(w.count())],
-                "c": [current] if current else [],
-            }
-        if isinstance(w, QSplitter):
-            parts = [self.widget(w.widget(i)) for i in range(w.count())]
-            parts = [p for p in parts if p is not None]
-            kind = "row" if w.orientation() == Qt.Orientation.Horizontal else "col"
-            return {"t": kind, "c": parts} if parts else None
-        if w.layout() is not None:
-            return self.layout(w.layout())
-        if isinstance(w, QFrame) and w.frameShape() == QFrame.Shape.HLine:
-            return {"t": "rule"}
-        if type(w).__name__ in ("QWebEngineView",):
-            return {"t": "missing", "what": "This web page isn't shown in the Rust trial yet."}
-        children = [
-            self.widget(c) for c in w.children()
-            if isinstance(c, QWidget) and not c.isWindow()
-        ]
-        children = [c for c in children if c is not None]
-        return {"t": "col", "c": children} if children else None
-
-    def _control(self, w, number) -> dict | None:
-        if isinstance(w, (QCheckBox, QRadioButton)):
-            kind = "check" if isinstance(w, QCheckBox) else "radio"
-            return {"t": kind, "id": number, "text": _plain(w.text()), "on": w.isChecked()}
-        if isinstance(w, QAbstractButton):
-            text = _plain(w.text())
-            node = {"t": "button", "id": number, "text": text}
-            if type(w).__name__ == "StyledButton" and w.property("primary"):
-                node["main"] = 1
-            if w.isCheckable():
-                node["on"] = w.isChecked()
-            return node if text else None
-        if isinstance(w, QComboBox):
-            return {
-                "t": "combo", "id": number, "at": w.currentIndex(),
-                "items": [w.itemText(i) for i in range(w.count())],
-                "value": w.currentText(), "edit": w.isEditable(),
-            }
-        if isinstance(w, (QSpinBox, QDoubleSpinBox)):
-            node = {
-                "t": "spin", "id": number, "value": w.value(), "min": w.minimum(),
-                "max": w.maximum(), "step": w.singleStep(),
-                "unit": (w.prefix() + w.suffix()).strip(),
-            }
-            if isinstance(w, QDoubleSpinBox):
-                node["places"] = w.decimals()
-            if w.specialValueText():
-                node["special"] = w.specialValueText()
-            return node
-        if isinstance(w, QDateTimeEdit):
-            if type(w).__name__ == "QTimeEdit":
-                return {"t": "date", "id": number, "kind": "time", "value": w.time().toString("HH:mm")}
-            if type(w).__name__ == "QDateEdit":
-                return {"t": "date", "id": number, "kind": "date", "value": w.date().toString("yyyy-MM-dd")}
-            return {"t": "date", "id": number, "kind": "datetime-local",
-                    "value": w.dateTime().toString("yyyy-MM-ddTHH:mm")}
-        if isinstance(w, QLineEdit):
-            node = {"t": "line", "id": number, "value": w.text(), "hint": w.placeholderText()}
-            if w.echoMode() != QLineEdit.EchoMode.Normal:
-                node["secret"] = 1
-            if w.isReadOnly():
-                node["fixed"] = 1
-            if w.property("keeps_focus"):
-                node["stay"] = 1
-            return node
-        if isinstance(w, QTextBrowser):
-            html = w.toHtml()
-            node = {"t": "html", "id": number, "html": html[:MAX_HTML], "cut": len(html) > MAX_HTML,
-                    "doc": str(w.property("doc") or "")}
-            pictures = _pictures(node["html"])
-            if pictures:
-                node["pics"] = pictures
-            return node
-        if isinstance(w, (QPlainTextEdit, QTextEdit)):
-            node = {"t": "text", "id": number, "value": w.toPlainText()[-200_000:],
-                    "hint": w.placeholderText()}
-            if w.isReadOnly():
-                node["fixed"] = 1
-            return node
-        if isinstance(w, QLabel):
-            text = w.text()
-            if not text:
-                return None
-            node = {"t": "label", "id": number, "text": text}
-            if w.textFormat() == Qt.TextFormat.RichText or (
-                w.textFormat() == Qt.TextFormat.AutoText and Qt.mightBeRichText(text)
-            ):
-                node["html"] = 1
-            for name in ("heading", "subheading", "muted"):
-                if w.property(name):
-                    node["look"] = name
-            if w.font().pointSize() >= 15 or w.font().pixelSize() >= 20:
-                node["look"] = "heading"
-            return node
-        if isinstance(w, QProgressBar):
-            return {"t": "progress", "value": w.value(), "min": w.minimum(), "max": w.maximum()}
-        if isinstance(w, QSlider):
-            return {"t": "slider", "id": number, "value": w.value(), "min": w.minimum(), "max": w.maximum()}
-        if isinstance(w, QListWidget):
-            items = []
-            for i in range(w.count()):
-                it = w.item(i)
-                row = {"i": i, "text": it.text()}
-                if it.isHidden():
-                    continue
-                if _has_box(it):
-                    row["on"] = it.checkState() == Qt.CheckState.Checked
-                if it.isSelected():
-                    row["sel"] = 1
-                items.append(row)
-            return {"t": "list", "id": number, "items": items}
-        if isinstance(w, QTableWidget):
-            return self._table(w, number)
-        if isinstance(w, QHeaderView):
-            return None
-        return None
-
-    def _table(self, w, number) -> dict:
-        columns = [c for c in range(w.columnCount()) if not w.isColumnHidden(c)]
-        heads = [w.horizontalHeaderItem(c) for c in columns]
-        rows = []
-        for r in range(min(w.rowCount(), MAX_TABLE_ROWS)):
-            if w.isRowHidden(r):
-                continue
-            cells = []
-            for c in columns:
-                inner = w.cellWidget(r, c)
-                if inner is not None:
-                    cells.append(self.widget(inner) or "")
-                    continue
-                it = w.item(r, c)
-                cells.append(it.text() if it is not None else "")
-            rows.append({"i": r, "cells": cells})
-        node = {
-            "t": "table", "id": number, "cols": columns,
-            "heads": [h.text() if h is not None else "" for h in heads],
-            "rows": rows, "at": w.currentRow(),
-        }
-        if w.rowCount() > MAX_TABLE_ROWS:
-            node["more"] = w.rowCount() - MAX_TABLE_ROWS
-        if w.editTriggers() != QTableWidget.EditTrigger.NoEditTriggers:
-            node["edit"] = 1
-            choices = {}
-            for k, c in enumerate(columns):
-                delegate = w.itemDelegateForColumn(c)
-                if getattr(delegate, "_choices", None):
-                    choices[k] = [str(x) for x in delegate._choices]
-            if choices:
-                node["choices"] = choices
-        return node
-
-
-# --- applying the user's input ---------------------------------------------------------
-
-
-def _has_box(item) -> bool:
-    """Shown with a tick box. Every item may have one (Qt's default flags), but
-    it has none before it is given a state."""
-    return bool(item.flags() & Qt.ItemFlag.ItemIsUserCheckable) and (
-        item.data(Qt.ItemDataRole.CheckStateRole) is not None
-    )
-
-
-def _press_enter(w, shift: bool) -> None:
-    """The key itself: in a dialog it also presses the default button (OK)."""
-    w.setProperty("shift_enter", shift)  # Qt doesn't know which keys are held
-    held = Qt.KeyboardModifier.ShiftModifier if shift else Qt.KeyboardModifier.NoModifier
-    for kind in (QEvent.Type.KeyPress, QEvent.Type.KeyRelease):
-        if _alive(w):
-            QApplication.sendEvent(w, QKeyEvent(kind, Qt.Key.Key_Return, held, "\r"))
+        super().__init__(_QT, custom)
 
 
 def apply_value(w, message: dict) -> None:
-    """Set a control as typing or clicking in the Qt window would."""
-    value = message.get("v")
-    if not w.isEnabled():
-        return
-    if isinstance(w, (QCheckBox, QRadioButton)):
-        if w.isChecked() != bool(value):
-            w.click()
-    elif isinstance(w, QGroupBox):
-        w.setChecked(bool(value))
-    elif isinstance(w, QComboBox):
-        if isinstance(value, int) and 0 <= value < w.count():
-            w.setCurrentIndex(value)
-            w.activated.emit(value)
-        elif w.isEditable():
-            w.setEditText(str(value))
-    elif isinstance(w, QSpinBox):
-        w.setValue(int(float(value)))
-        w.editingFinished.emit()
-    elif isinstance(w, QDoubleSpinBox):
-        w.setValue(float(value))
-        w.editingFinished.emit()
-    elif isinstance(w, QDateTimeEdit):
-        text = str(value)
-        if type(w).__name__ == "QTimeEdit":
-            w.setTime(QTime.fromString(text, "HH:mm"))
-        elif type(w).__name__ == "QDateEdit":
-            w.setDate(QDate.fromString(text, "yyyy-MM-dd"))
-        else:
-            w.setDateTime(QDateTime.fromString(text, "yyyy-MM-ddTHH:mm"))
-    elif isinstance(w, QLineEdit):
-        if not w.isReadOnly():
-            if w.text() != str(value):
-                w.setText(str(value))
-                w.textEdited.emit(str(value))
-            if message.get("enter"):
-                _press_enter(w, bool(message.get("shift")))
-            elif message.get("done"):
-                w.editingFinished.emit()
-    elif isinstance(w, (QPlainTextEdit, QTextEdit)):
-        if not w.isReadOnly():
-            w.setPlainText(str(value))
-    elif isinstance(w, QTabWidget):
-        w.setCurrentIndex(int(value))
-    elif isinstance(w, QSlider):
-        w.setValue(int(value))
-    elif isinstance(w, QListWidget):
-        state = Qt.CheckState.Checked if value else Qt.CheckState.Unchecked
-        for i in message.get("rows") or []:
-            it = w.item(int(i))
-            if it is None:
-                continue
-            if _has_box(it):
-                it.setCheckState(state)
-            elif w.selectionMode() == QListWidget.SelectionMode.SingleSelection:
-                w.setCurrentItem(it)  # a click on the chosen row keeps it
-            else:
-                it.setSelected(bool(value))
-    elif isinstance(w, QTableWidget):
-        row = int(message.get("row", -1))
-        if not 0 <= row < w.rowCount():
-            return
-        w.setCurrentCell(row, max(0, int(message.get("col", 0))))
-        if "col" in message and value is not None:
-            from PyQt6.QtWidgets import QTableWidgetItem
-
-            it = w.item(row, int(message["col"]))
-            if it is None:
-                it = QTableWidgetItem()
-                w.setItem(row, int(message["col"]), it)
-            if it.flags() & Qt.ItemFlag.ItemIsEditable:
-                it.setText(str(value))
+    """Set a control as typing or clicking in the window would."""
+    describe.apply_value(widgets if isinstance(w, widgets.QWidget) else _QT, w, message)
 
 
 # --- the connection --------------------------------------------------------------------
@@ -646,6 +300,8 @@ class RustBridge(QObject):
             "StatusStrip": lambda w, n: {"t": "strip"},
             "ModelBadgeBar": lambda w, n: {"t": "badges"},
         })
+        # the pages that are plain objects; their own numbers, so none is used twice
+        self.plain = describe.Describer(widgets, first=PLAIN_IDS)
         self.describe.skip.append(window.model_page._model_list_header)
         self._last: dict = {}
         self._events: list = []
@@ -666,8 +322,6 @@ class RustBridge(QObject):
         self._picks: dict = {}
         self._install_signals()
         self._install_table_hooks()
-        self._help_jump = None
-        self._install_help_hooks()
         self._speed.install()
         self._install_file_dialogs()
         self._install_clipboard()
@@ -762,39 +416,13 @@ class RustBridge(QObject):
         table._rebuild_table, table.clear_all = _rebuild, _clear
         table.itemChanged.connect(self._on_item)
 
-    def _install_help_hooks(self):
-        """Help scrolls its own, hidden page: tell the window where to go too."""
-        from ofscraper.gui.pages import help_page
-
-        scroll, find = help_page.HelpPage._scroll_to_name, help_page.HelpBrowser.find
-
-        def _scroll(page, anchor, offset=None):
-            # with an offset it only keeps its place after drawing again
-            if offset is None:
-                name = page._rendered.anchors.get(anchor, anchor) if page._rendered else anchor
-                self._help_jump = (page.viewer, {"name": name})
-            return scroll(page, anchor, offset or 0)
-
-        def _find(viewer, *args):
-            found = find(viewer, *args)
-            # nothing found: no paragraph is marked
-            to = {"text": "", "nth": 0}
-            if found:
-                block = viewer.textCursor().block()
-                to["text"] = text = " ".join(block.text().split())
-                while (block := block.previous()).isValid():
-                    to["nth"] += " ".join(block.text().split()) == text
-            self._help_jump = (viewer, to)
-            return found
-
-        help_page.HelpPage._scroll_to_name, help_page.HelpBrowser.find = _scroll, _find
-
     def _send_jump(self):
-        if self._help_jump is None:
-            return
-        (viewer, to), self._help_jump = self._help_jump, None
-        if _alive(viewer):
-            self.link.send({"e": "jump", "id": self.describe.ident(viewer), **to})
+        """Help was asked to go somewhere: the window scrolls."""
+        viewer = getattr(self.window._views.get("help"), "viewer", None)
+        # once the page it is on has been sent
+        if viewer is not None and viewer.jump and viewer.isVisible():
+            to, viewer.jump = viewer.jump, None
+            self.link.send({"e": "jump", "id": self.plain.ident(viewer), **to})
 
     def _send_picture(self, viewer, src, width):
         """A picture of the page shown, at the size it is drawn."""
@@ -983,6 +611,9 @@ class RustBridge(QObject):
     def _page(self):
         w = self.window
         if w.stack.currentWidget() is not w.scraper_stack:
+            view = w.current_view()
+            if view is not None:
+                return self.plain.widget(view)
             return self.describe.widget(w.stack.currentWidget())
         page = w.scraper_stack.currentWidget()
         if page is w.table_page:
@@ -1027,35 +658,13 @@ class RustBridge(QObject):
                 continue
             if top.parent() is not None and not top.isWindow():
                 continue
-            number = self.describe.ident(top)
-            if isinstance(top, QMessageBox):
-                default = top.defaultButton()
-                node = {
-                    "t": "message", "text": top.text(), "info": top.informativeText(),
-                    "details": top.detailedText(), "icon": top.icon().name,
-                    "html": top.textFormat() == Qt.TextFormat.RichText or (
-                        top.textFormat() == Qt.TextFormat.AutoText and Qt.mightBeRichText(top.text())),
-                    "buttons": [
-                        {"id": self.describe.ident(b), "text": _plain(b.text()), "main": b is default,
-                         "off": not b.isEnabled()}
-                        for b in top.buttons() if "Details" not in b.text()
-                    ],
-                }
-                if top.checkBox() is not None:
-                    node["check"] = self.describe.widget(top.checkBox())
-            else:
-                node = {"t": "window", "body": self.describe._container(top, number)}
-                typing = top.focusWidget()
-                if isinstance(typing, QLineEdit) and not typing.isReadOnly():
-                    node["focus"] = self.describe.ident(typing)
-            node.update(id=number, title=top.windowTitle(), modal=top.isModal())
-            found.append(node)
+            found.append(self.describe.dialog(top))
         modal = self.app.activeModalWidget()
         if modal is not None and _alive(modal):
             # the one that takes input goes on top
             number = modal.property("_rust_id")
             found.sort(key=lambda n: (n["t"] == "menu", n["id"] == number))
-        return found
+        return found + [self.plain.dialog(d) for d in widgets.open_dialogs]
 
     def _frame(self):
         w = self.window
@@ -1081,6 +690,7 @@ class RustBridge(QObject):
             return
         try:
             self.describe.begin()
+            self.plain.begin()
             view = {"frame": self._frame(), "body": self._page(), "dialogs": self._dialogs()}
         except RuntimeError:  # a widget went away while being read
             return
@@ -1138,7 +748,8 @@ class RustBridge(QObject):
 
             _remember_site(site_context.current_site())
             return
-        widget = self.describe.widgets.get(message.get("id"))
+        number = message.get("id")
+        widget = self.plain.widgets.get(number) or self.describe.widgets.get(number)
         if not _alive(widget):
             return
         if kind == "set":
@@ -1148,7 +759,7 @@ class RustBridge(QObject):
         elif kind == "face":  # a creator's picture was clicked: their page
             self._later(lambda: _alive(widget) and self._open_creator(widget, message.get("row")))
         elif kind == "help_picture":
-            self._later(lambda: _alive(widget) and isinstance(widget, QTextBrowser)
+            self._later(lambda: _alive(widget) and isinstance(widget, (QTextBrowser, widgets.QTextBrowser))
                         and self._send_picture(widget, str(message.get("src") or ""), message.get("w") or 0))
         elif kind == "table":
             self._later(lambda: _alive(widget) and self._on_table(widget, message))
@@ -1185,9 +796,11 @@ class RustBridge(QObject):
         from PyQt6.QtCore import QUrl
         from PyQt6.QtGui import QDesktopServices
 
-        if isinstance(widget, QLabel) and not widget.openExternalLinks():
+        if isinstance(widget, widgets.QTextBrowser):
+            widget.anchorClicked.emit(href)
+        elif isinstance(widget, (QLabel, widgets.QLabel)) and not widget.openExternalLinks():
             widget.linkActivated.emit(href)
-        elif isinstance(widget, QTextBrowser) and not widget.openExternalLinks():
+        elif isinstance(widget, (QTextBrowser, widgets.QTextBrowser)) and not widget.openExternalLinks():
             widget.anchorClicked.emit(QUrl(href))
         elif href.startswith(("http://", "https://")):
             QDesktopServices.openUrl(QUrl(href))
@@ -1266,6 +879,7 @@ class RustBridge(QObject):
             self.link.send({"e": "open", "target": url.toLocalFile() if url.isLocalFile() else url.toString()})
             return True
 
+        widgets.pick, widgets.open_url = self._pick, open_url
         QFileDialog.getExistingDirectory = staticmethod(folder)
         QFileDialog.getOpenFileName = staticmethod(open_file)
         QFileDialog.getSaveFileName = staticmethod(save_file)

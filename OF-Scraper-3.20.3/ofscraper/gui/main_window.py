@@ -60,6 +60,7 @@ class MainWindow(QMainWindow):
         self.resize(1400, 850)
 
         self._pages = {}
+        self._views = {}  # pages without PyQt6; each has an empty widget in _pages
         self._nav_buttons = {}
 
         # Load saved theme preference (dark by default) + GUI font size
@@ -685,6 +686,7 @@ class MainWindow(QMainWindow):
         self.status_bar.showMessage("Ready")
         # The scrape table has its own status strip with the same messages.
         self.stack.currentChanged.connect(lambda _i: self._sync_status_bar())
+        self.stack.currentChanged.connect(lambda _i: self._tell_views())
         self.scraper_stack.currentChanged.connect(lambda _i: self._sync_status_bar())
         self._sync_status_bar()
 
@@ -1247,8 +1249,22 @@ class MainWindow(QMainWindow):
         self._add_page("help", HelpPage(manager=self.manager))
 
     def _add_page(self, page_id, widget):
+        if not isinstance(widget, QWidget):
+            widget.main_window = self
+            self._views[page_id] = widget
+            widget = QWidget()
         self._pages[page_id] = widget
         self.stack.addWidget(widget)
+
+    def current_view(self):
+        """The page being shown, when it is one without PyQt6."""
+        current = self.stack.currentWidget()
+        return next((v for k, v in self._views.items() if self._pages.get(k) is current), None)
+
+    def _tell_views(self):
+        shown = self.current_view()
+        for view in self._views.values():
+            view.set_on_screen(view is shown)
 
     def _remove_page(self, page_id: str) -> bool:
         """Remove a stack page and its sidebar nav button (used when unloading plugins)."""
@@ -1285,6 +1301,7 @@ class MainWindow(QMainWindow):
                 pass
             removed = True
 
+        self._views.pop(page_id, None)
         widget = self._pages.pop(page_id, None)
         if widget is not None:
             try:
@@ -1399,7 +1416,7 @@ class MainWindow(QMainWindow):
         """Navigate to Help page and scroll to requested anchor (single Help page)."""
         try:
             self._navigate("help")
-            help_page = self._pages.get("help")
+            help_page = self._views.get("help") or self._pages.get("help")
             if help_page and hasattr(help_page, "scroll_to_anchor"):
                 # Defer until the Help page has rendered its markdown.
                 QTimer.singleShot(

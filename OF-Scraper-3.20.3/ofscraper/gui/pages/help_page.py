@@ -7,10 +7,12 @@ The ? buttons around the GUI open the GUI reference page at their option.
 
 import logging
 
-from PyQt6.QtCore import QPoint, Qt, QTimer, QUrl, pyqtSignal
-from PyQt6.QtGui import QDesktopServices, QKeySequence, QShortcut, QTextCursor, QTextDocument
-from PyQt6.QtWidgets import (
-    QApplication,
+from ofscraper.gui.core import loop
+from ofscraper.gui.signals import app_signals
+from ofscraper.gui.styles import c
+from ofscraper.gui.toolkit import (
+    PLAIN,
+    open_url,
     QComboBox,
     QHBoxLayout,
     QLabel,
@@ -20,42 +22,21 @@ from PyQt6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QSplitter,
-    QTextBrowser,
+    Qt,
     QVBoxLayout,
     QWidget,
+    style_page_title,
 )
-
-from ofscraper.gui.signals import app_signals
 from ofscraper.gui.utils import help_docs
-from ofscraper.gui.utils.ui_scale import style_page_title
-from ofscraper.gui.styles import c
+
+if PLAIN:
+    from ofscraper.gui.core.help_view import HelpBrowser
+else:
+    from ofscraper.gui.widgets.help_browser import HelpBrowser
 
 log = logging.getLogger("shared")
 
 DISCORD_HELP_URL = "https://discord.gg/wN7uxEVHRK"
-
-class HelpBrowser(QTextBrowser):
-    """QTextBrowser that reliably detects link clicks.
-
-    QTextBrowser's anchorClicked can be inconsistent with markdown-rendered links.
-    This uses anchorAt() on mouse release to detect the href directly.
-    """
-
-    href_clicked = pyqtSignal(str)
-
-    def mouseReleaseEvent(self, event):
-        try:
-            if event.button() == Qt.MouseButton.LeftButton:
-                href = self.anchorAt(event.pos())
-                if href:
-                    self.href_clicked.emit(str(href))
-                    event.accept()
-                    return
-        except Exception:
-            pass
-        super().mouseReleaseEvent(event)
-
-
 
 
 def _missing_docs_md(repo_path: str) -> str:
@@ -84,17 +65,11 @@ class HelpPage(QWidget):
         self._back: list[tuple[str, int]] = []
         self._forward: list[tuple[str, int]] = []
         self._last_width = 0
-        self._images = help_docs.HelpImageCache(parent=self) if help_docs.HelpImageCache else None
-        self._rerender_timer = QTimer(self)
-        self._rerender_timer.setSingleShot(True)
-        self._rerender_timer.setInterval(250)
-        self._rerender_timer.timeout.connect(lambda: self._render(keep_position=True))
+        self._images = help_docs.HelpImageCache()
+        self._rerender_next = None
         if self._images is not None:
-            self._images.changed.connect(self._rerender_timer.start)
-            try:
-                QApplication.instance().aboutToQuit.connect(self._images.shutdown)
-            except Exception:
-                pass
+            self._images.changed.connect(self._rerender_soon)
+            loop.on_quit(self._images.shutdown)
         self._setup_ui()
         # The first render waits until the page is shown, so pictures are only
         # fetched from GitHub when someone opens Help.
@@ -103,6 +78,15 @@ class HelpPage(QWidget):
             app_signals.font_size_changed.connect(self._on_global_font_size_changed)
         except Exception:
             pass
+
+    def _rerender_soon(self):
+        """Once, when nothing more arrived for a moment."""
+        if self._rerender_next is not None:
+            self._rerender_next.cancel()
+        self._rerender_next = loop.call_later(250, lambda: self._render(keep_position=True))
+
+    def _main_window(self):
+        return getattr(self, "main_window", None) or self.window()
 
     # --- layout ------------------------------------------------------------------------
 
@@ -146,8 +130,8 @@ class HelpPage(QWidget):
         self.find_edit.setToolTip("Enter: next match · Shift+Enter: previous match (Ctrl+F)")
         self.find_edit.returnPressed.connect(
             lambda: self._find(
-                backward=bool(QApplication.keyboardModifiers() & Qt.KeyboardModifier.ShiftModifier)
-                or bool(self.find_edit.property("shift_enter"))  # from the Rust window
+                backward=bool(self.find_edit.property("shift_enter"))  # from the Rust window
+                or self.viewer.shift_held()
             )
         )
         self.find_edit.setProperty("keeps_focus", True)
@@ -178,8 +162,6 @@ class HelpPage(QWidget):
         )
         actions.addWidget(size_lbl)
         self.font_smaller_btn = QPushButton("A−")
-        # wide enough for its padding on Windows ("A−" showed as ".")
-        self.font_smaller_btn.setMinimumWidth(max(48, self.font_smaller_btn.fontMetrics().horizontalAdvance(self.font_smaller_btn.text()) + 32))
         self.font_smaller_btn.setToolTip("Decrease GUI text size")
         self.font_smaller_btn.clicked.connect(lambda: self._nudge_font_size(-1))
         actions.addWidget(self.font_smaller_btn)
@@ -200,8 +182,6 @@ class HelpPage(QWidget):
         self.font_size_combo.currentIndexChanged.connect(self._on_font_size_changed)
         actions.addWidget(self.font_size_combo)
         self.font_larger_btn = QPushButton("A+")
-        # wide enough for its padding on Windows ("A−" showed as ".")
-        self.font_larger_btn.setMinimumWidth(max(48, self.font_larger_btn.fontMetrics().horizontalAdvance(self.font_larger_btn.text()) + 32))
         self.font_larger_btn.setToolTip("Increase GUI text size")
         self.font_larger_btn.clicked.connect(lambda: self._nudge_font_size(1))
         actions.addWidget(self.font_larger_btn)
@@ -211,6 +191,9 @@ class HelpPage(QWidget):
         )
         self.font_reset_btn.clicked.connect(self._reset_font_size)
         actions.addWidget(self.font_reset_btn)
+        if not PLAIN:  # wide enough for its padding on Windows ("A−" showed as ".")
+            for btn in (self.font_smaller_btn, self.font_larger_btn):
+                btn.setMinimumWidth(max(48, btn.fontMetrics().horizontalAdvance(btn.text()) + 32))
         self._sync_font_buttons()
 
         actions.addStretch()
@@ -252,31 +235,20 @@ class HelpPage(QWidget):
         # We'll handle all links ourselves for reliability.
         self.viewer.setOpenExternalLinks(False)
         self.viewer.setOpenLinks(False)
-        try:
-            self.viewer.anchorClicked.connect(
-                lambda url: self._handle_href(url.toString())
-            )
-        except Exception:
-            pass
-        self.viewer.href_clicked.connect(self._handle_href)
-        self.viewer.setTextInteractionFlags(
-            Qt.TextInteractionFlag.TextBrowserInteraction
+        self.viewer.anchorClicked.connect(
+            lambda url: self._handle_href(url if isinstance(url, str) else url.toString())
         )
+        self.viewer.href_clicked.connect(self._handle_href)
         splitter.addWidget(self.viewer)
         splitter.setStretchFactor(0, 0)
         splitter.setStretchFactor(1, 1)
         splitter.setSizes([170, 900])
         layout.addWidget(splitter, stretch=1)
 
-        # only while the Help page has the focus (it shares the window with other pages)
-        for keys, slot in (
-            ("Ctrl+F", self._focus_find),
-            ("Alt+Left", self._go_back),
-            ("Alt+Right", self._go_forward),
-        ):
-            sc = QShortcut(QKeySequence(keys), self)
-            sc.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
-            sc.activated.connect(slot)
+        if not PLAIN:
+            self.viewer.add_shortcuts(self, {
+                "Ctrl+F": self._focus_find, "Alt+Left": self._go_back, "Alt+Right": self._go_forward,
+            })
         self._sync_history_buttons()
 
     # --- text size -------------------------------------------------------------------------
@@ -327,7 +299,7 @@ class HelpPage(QWidget):
     def _reset_font_size(self):
         from ofscraper.gui.utils.ui_scale import DESIGN_BASE
 
-        win = self.window()
+        win = self._main_window()
         if hasattr(win, "_reset_gui_font_size"):
             win._reset_gui_font_size()
         elif hasattr(win, "_set_gui_font_size"):
@@ -347,7 +319,7 @@ class HelpPage(QWidget):
                 self._sync_font_buttons()
                 return
             # Drive the global GUI size (About + QSS + Help body)
-            win = self.window()
+            win = self._main_window()
             if hasattr(win, "_set_gui_font_size"):
                 win._set_gui_font_size(size)
             else:
@@ -371,7 +343,7 @@ class HelpPage(QWidget):
         )
         if reply == QMessageBox.StandardButton.Yes:
             try:
-                QDesktopServices.openUrl(QUrl(DISCORD_HELP_URL))
+                open_url(DISCORD_HELP_URL)
             except Exception:
                 pass
 
@@ -379,7 +351,7 @@ class HelpPage(QWidget):
         try:
             from ofscraper.gui.dialogs.about_dialog import show_about_dialog
 
-            show_about_dialog(parent=self.window())
+            show_about_dialog(parent=self._main_window())
         except Exception as e:
             log.debug(f"About dialog failed: {e}")
 
@@ -387,13 +359,13 @@ class HelpPage(QWidget):
         try:
             from ofscraper.gui.dialogs.welcome_dialog import show_welcome_dialog
 
-            show_welcome_dialog(parent=self.window())
+            show_welcome_dialog(parent=self._main_window())
         except Exception as e:
             log.debug(f"Welcome dialog failed: {e}")
 
     def _open_on_github(self):
         try:
-            QDesktopServices.openUrl(QUrl(help_docs.github_url(self._current)))
+            open_url(help_docs.github_url(self._current))
         except Exception:
             pass
 
@@ -402,42 +374,11 @@ class HelpPage(QWidget):
     def _doc_text(self, repo_path: str) -> str:
         return help_docs.read_doc(repo_path) or _missing_docs_md(repo_path)
 
-    def _viewer_width(self) -> int:
-        try:
-            return max(300, self.viewer.viewport().width() - 16)
-        except Exception:
-            return 900
-
-    def _top_heading(self) -> tuple[str, int] | None:
-        """The heading at or above the top of the view, and how far below it we are."""
-        try:
-            if not self._rendered:
-                return None
-            names = set(self._rendered.anchors.values())
-            cursor = self.viewer.cursorForPosition(QPoint(4, 4))
-            block = cursor.block()
-            layout = self.viewer.document().documentLayout()
-            sb = self.viewer.verticalScrollBar()
-            while block.isValid():
-                it = block.begin()
-                while not it.atEnd():
-                    frag = it.fragment()
-                    if frag.isValid():
-                        for n in frag.charFormat().anchorNames() or []:
-                            if n in names:
-                                y = int(layout.blockBoundingRect(block).y())
-                                return n, sb.value() - (y - 8)
-                    it += 1
-                block = block.previous()
-        except Exception:
-            pass
-        return None
-
     def _render(self, keep_position: bool = False):
-        where = self._top_heading() if keep_position else None
-        old_value = self.viewer.verticalScrollBar().value() if keep_position else 0
+        where = self.viewer.top_place() if keep_position else None
+        old_value = self.viewer.place() if keep_position else 0
         md = self._doc_text(self._current)
-        self._last_width = self._viewer_width()
+        self._last_width = self.viewer.page_width()
         try:
             page = help_docs.render_markdown(
                 md,
@@ -462,9 +403,9 @@ class HelpPage(QWidget):
         self._sync_expand_button()
         if where:
             name, offset = where
-            QTimer.singleShot(0, lambda: self._scroll_to_name(name, offset))
+            loop.call_later(0, lambda: self._scroll_to_name(name, offset))
         elif keep_position:
-            QTimer.singleShot(0, lambda: self.viewer.verticalScrollBar().setValue(old_value))
+            loop.call_later(0, lambda: self.viewer.set_place(old_value))
 
     def _fill_jump_combo(self, page):
         self.jump_combo.blockSignals(True)
@@ -495,8 +436,8 @@ class HelpPage(QWidget):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         try:
-            if self._rendered and abs(self._viewer_width() - self._last_width) > 40:
-                self._rerender_timer.start()
+            if self._rendered and abs(self.viewer.page_width() - self._last_width) > 40:
+                self._rerender_soon()
         except Exception:
             pass
 
@@ -524,7 +465,7 @@ class HelpPage(QWidget):
     # --- moving around ---------------------------------------------------------------------
 
     def _remember(self):
-        self._back.append((self._current, self.viewer.verticalScrollBar().value()))
+        self._back.append((self._current, self.viewer.place()))
         del self._back[:-50]
         self._forward.clear()
         self._sync_history_buttons()
@@ -536,19 +477,19 @@ class HelpPage(QWidget):
     def _restore(self, entry):
         page, value = entry
         self._show_page(page)
-        QTimer.singleShot(0, lambda: self.viewer.verticalScrollBar().setValue(value))
+        loop.call_later(0, lambda: self.viewer.set_place(value))
         self._sync_history_buttons()
 
     def _go_back(self):
         if not self._back:
             return
-        self._forward.append((self._current, self.viewer.verticalScrollBar().value()))
+        self._forward.append((self._current, self.viewer.place()))
         self._restore(self._back.pop())
 
     def _go_forward(self):
         if not self._forward:
             return
-        self._back.append((self._current, self.viewer.verticalScrollBar().value()))
+        self._back.append((self._current, self.viewer.place()))
         self._restore(self._forward.pop())
 
     def _show_page(self, repo_path: str):
@@ -592,22 +533,7 @@ class HelpPage(QWidget):
         text = self.find_edit.text()
         if not text:
             return
-        def _find_once() -> bool:
-            if backward:
-                return self.viewer.find(text, QTextDocument.FindFlag.FindBackward)
-            return self.viewer.find(text)
-
-        found = _find_once()
-        if not found:
-            # wrap around
-            before = self.viewer.textCursor()
-            cur = self.viewer.textCursor()
-            cur.movePosition(cur.MoveOperation.End if backward else cur.MoveOperation.Start)
-            self.viewer.setTextCursor(cur)
-            found = _find_once()
-            if not found:
-                before.clearSelection()  # the last match isn't one of this
-                self.viewer.setTextCursor(before)
+        found = self.viewer.find_next(text, backward)
         self.find_result.setVisible(not found)
 
     def _handle_href(self, href: str):
@@ -630,11 +556,10 @@ class HelpPage(QWidget):
                 if frag:
                     self.scroll_to_anchor(frag, page=target)
                 elif kind == "doc":
-                    QTimer.singleShot(0, lambda: self.viewer.verticalScrollBar().setValue(0))
+                    loop.call_later(0, lambda: self.viewer.set_place(0))
                 return
-            url = QUrl(target)
-            if url.isValid() and url.scheme() in ("http", "https", "mailto", "file"):
-                QDesktopServices.openUrl(url)
+            if target.split(":", 1)[0].lower() in ("http", "https", "mailto", "file"):
+                open_url(target)
         except Exception as e:
             log.debug(f"[GUI] Help link failed ({href}): {e}")
 
@@ -694,49 +619,15 @@ class HelpPage(QWidget):
                     pass
 
             # Defer so the layout pass after setHtml() is complete.
-            QTimer.singleShot(50, _do_scroll)
+            loop.call_later(50, _do_scroll)
         except Exception:
             pass
 
-    def _scroll_to_name(self, anchor: str, offset: int = 0) -> bool:
+    def _scroll_to_name(self, anchor: str, offset: int | None = None) -> bool:
         name = anchor
         if self._rendered:
             name = self._rendered.anchors.get(anchor, anchor)
-        if self._scroll_to_anchor_manual(name, offset):
-            return True
-        try:
-            self.viewer.scrollToAnchor(name)
-        except Exception:
-            pass
-        return False
-
-    def _scroll_to_anchor_manual(self, anchor: str, offset: int = 0) -> bool:
-        """Walk QTextDocument blocks to find an anchor by name and scroll to it."""
-        try:
-            doc = self.viewer.document()
-            layout = doc.documentLayout()
-            layout.documentSize()  # force full layout pass before reading positions
-            sb = self.viewer.verticalScrollBar()
-            block = doc.begin()
-            while block.isValid():
-                it = block.begin()
-                while not it.atEnd():
-                    frag = it.fragment()
-                    if frag.isValid():
-                        fmt = frag.charFormat()
-                        names = fmt.anchorNames() or []
-                        if anchor in names:
-                            rect = layout.blockBoundingRect(block)
-                            y = max(0, int(rect.y()) - 8 + int(offset or 0))
-                            # Find goes on from here (this scrolls too)
-                            self.viewer.setTextCursor(QTextCursor(block))
-                            sb.setValue(y)
-                            return True
-                    it += 1
-                block = block.next()
-        except Exception:
-            pass
-        return False
+        return self.viewer.go_to(name, offset)
 
     def closeEvent(self, event):
         try:

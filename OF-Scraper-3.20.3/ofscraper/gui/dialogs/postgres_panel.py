@@ -9,8 +9,11 @@ from __future__ import annotations
 
 import logging
 
-from PyQt6.QtCore import QProcess, QProcessEnvironment, QThreadPool
-from PyQt6.QtWidgets import (
+from ofscraper.gui.signals import app_signals
+from ofscraper.gui.styles import c
+from ofscraper.gui.utils import postgres_setup as pg
+from ofscraper.gui.utils.privacy_mode import MaskedPathFields, redact_log_message
+from ofscraper.gui.toolkit import (
     QCheckBox,
     QComboBox,
     QFileDialog,
@@ -21,18 +24,16 @@ from PyQt6.QtWidgets import (
     QLineEdit,
     QMessageBox,
     QPlainTextEdit,
+    QProcess,
+    QProcessEnvironment,
     QScrollArea,
     QSpinBox,
+    QThreadPool,
     QVBoxLayout,
     QWidget,
+    StyledButton,
+    Worker,
 )
-
-from ofscraper.gui.signals import app_signals
-from ofscraper.gui.styles import c
-from ofscraper.gui.utils import postgres_setup as pg
-from ofscraper.gui.utils.privacy_mode import MaskedPathFields, redact_log_message
-from ofscraper.gui.utils.thread_worker import Worker
-from ofscraper.gui.widgets.styled_button import StyledButton
 
 log = logging.getLogger("shared")
 
@@ -147,6 +148,7 @@ class PostgresPanel(QWidget):
         self.database_input.setPlaceholderText("ofscraper")
         self.user_input = QLineEdit()
         self.password_input = QLineEdit()
+        self.password_input.setObjectName("postgres_password")  # test control keeps it secret
         self.password_input.setEchoMode(QLineEdit.EchoMode.Password)
         self.show_password = QCheckBox("Show")
         self.show_password.toggled.connect(
