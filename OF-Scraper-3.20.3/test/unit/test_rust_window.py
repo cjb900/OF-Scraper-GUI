@@ -724,7 +724,8 @@ def test_enter_in_a_small_box_presses_ok():
         box = dialog.findChild(QLineEdit)
         seen.append(node["focus"] == box.property("_rust_id"))
         rust_bridge.apply_value(box, {"v": "testing", "done": True, "enter": True})
-        QTimer.singleShot(0, lambda: dialog.reject() if dialog.isVisible() else None)
+        if dialog.isVisible():  # Enter did nothing: don't wait for ever
+            dialog.reject()
 
     QTimer.singleShot(50, answer)
     assert QInputDialog.getText(None, "Create Profile", "Name:") == ("testing", True)
