@@ -49,6 +49,8 @@ pub struct Memory {
     pages: HashMap<u64, Page>,
     /// Where a page (by its id) has to go when it is drawn next.
     pub jumps: HashMap<u64, Jump>,
+    /// The text box that gets the keyboard when it is drawn next.
+    pub focus: Option<u64>,
     /// The creators' pictures by name, and the Help pages' by address.
     pub faces: HashMap<String, egui::TextureHandle>,
 }
@@ -63,6 +65,7 @@ struct Typed {
     changed: bool,
     done: bool,
     enter: bool,
+    shift: bool,
     text: String,
 }
 
@@ -104,7 +107,48 @@ pub fn split_footer(body: &Value) -> (Option<Value>, Option<Value>) {
     (None, None)
 }
 
+/// A page of text with a list beside it (Help): what is above them, and their
+/// row. The text scrolls on its own, and the rest stays in view.
+pub fn split_reader(body: &Value) -> Option<(Value, Value)> {
+    let kids = list(body, "c");
+    let (row, above) = kids.split_last()?;
+    let found = s(body, "t") == "col" && s(row, "t") == "row" && list(row, "c").iter().any(|c| s(c, "t") == "html");
+    found.then(|| (json!({ "t": "col", "c": above }), row.clone()))
+}
+
+/// The keys held when this one was pressed just now: by the time a frame is
+/// drawn they may have been let go of.
+pub fn held(ctx: &egui::Context, wanted: Key) -> Option<egui::Modifiers> {
+    ctx.input(|i| {
+        i.events.iter().find_map(|e| match e {
+            egui::Event::Key { key, pressed: true, modifiers, .. } if *key == wanted => Some(*modifiers),
+            _ => None,
+        })
+    })
+}
+
+/// The first text box in a node.
+pub fn first_line(n: &Value) -> Option<u64> {
+    if s(n, "t") == "line" { n["id"].as_u64() } else { list(n, "c").iter().find_map(first_line) }
+}
+
 impl Draw<'_> {
+    pub fn reader(&mut self, ui: &mut Ui, row: &Value) {
+        ui.with_layout(Layout::left_to_right(Align::Min), |ui| {
+            for c in list(row, "c") {
+                if s(c, "t") != "html" {
+                    self.part(ui, 200.0, c);
+                    continue;
+                }
+                ScrollArea::vertical().id_salt(("reader", c["id"].as_u64())).auto_shrink([false, false]).show(ui, |ui| {
+                    ui.set_width(ui.available_width() - 14.0);
+                    self.node(ui, c);
+                    ui.add_space(18.0);
+                });
+            }
+        });
+    }
+
     pub fn send(&mut self, v: Value) {
         self.out.push(v);
     }
@@ -578,17 +622,30 @@ impl Draw<'_> {
         if fixed {
             edit.text = before;
         }
+        if self.mem.focus == Some(key.0) {
+            // as Qt does: ready to type, over what is there
+            self.mem.focus = None;
+            r.request_focus();
+            let mut state = egui::text_edit::TextEditState::load(ui.ctx(), id).unwrap_or_default();
+            let all = egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(edit.text.chars().count()));
+            state.cursor.set_char_range(Some(all));
+            state.store(ui.ctx(), id);
+        }
         let changed = r.changed() && !fixed;
         if changed {
             edit.unsent = Some(now);
             edit.touched = true;
         }
         let enter = r.lost_focus() && !multi && ui.input(|i| i.key_pressed(Key::Enter));
+        if enter && on(n, "stay") {
+            r.request_focus();
+        }
+        let shift = held(ui.ctx(), Key::Enter).is_some_and(|m| m.shift);
         // not "unsent": a pause in the typing may have sent it already, but the
         // number, date and table boxes only use it once it is finished
         let done = r.lost_focus() && std::mem::take(&mut edit.touched);
         let due = edit.unsent.is_some_and(|t| now.duration_since(t) >= TYPING);
-        let typed = Typed { changed: due || (done && edit.unsent.is_some()), done: done || enter, enter, text: edit.text.clone() };
+        let typed = Typed { changed: due || (done && edit.unsent.is_some()), done: done || enter, enter, shift, text: edit.text.clone() };
         if typed.changed || typed.done {
             edit.unsent = None;
             edit.keep = now + SETTLE;
@@ -608,7 +665,7 @@ impl Draw<'_> {
     fn line(&mut self, ui: &mut Ui, n: &Value, width: f32) {
         let typed = self.field(ui, n, (0, 0), s(n, "value"), width, false);
         if typed.changed || typed.done {
-            self.send(json!({ "c": "set", "id": n["id"], "v": typed.text, "done": typed.done, "enter": typed.enter }));
+            self.send(json!({ "c": "set", "id": n["id"], "v": typed.text, "done": typed.done, "enter": typed.enter, "shift": typed.shift }));
         }
     }
 
@@ -838,6 +895,33 @@ mod tests {
             assert_eq!((sent[0]["id"].as_u64(), sent[0]["v"].as_f64()), (Some(7), Some(30.0)));
         }
         assert!(type_in(&node, "abc", TYPING * 2).is_empty());
+    }
+
+    #[test]
+    fn a_box_that_gets_the_keyboard_can_be_typed_in_at_once() {
+        let node = json!({ "t": "line", "id": 9, "value": "old", "hint": "", "stay": 1 });
+        let ctx = egui::Context::default();
+        crate::look::fonts(&ctx);
+        let (mut mem, mut out) = (Memory { focus: Some(9), ..Default::default() }, Vec::new());
+        let enter = |modifiers| Event::Key { key: Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers };
+        let steps = [vec![], vec![Event::Text("new".into())], vec![enter(Modifiers::NONE)], vec![], vec![enter(Modifiers::SHIFT)], vec![]];
+        for events in steps {
+            let mut drawn = ctx.run_ui(RawInput { events, ..Default::default() }, |ui| {
+                Draw { out: &mut out, mem: &mut mem, p: crate::look::palette(true) }.node(ui, &node);
+            });
+            drawn.textures_delta.clear();
+        }
+        let sent: Vec<_> = out.iter().filter(|m| on(m, "enter")).map(|m| (s(m, "v"), on(m, "shift"))).collect();
+        assert_eq!(sent, [("new", false), ("new", true)], "{out:?}");
+    }
+
+    #[test]
+    fn help_keeps_its_buttons_in_view() {
+        let row = json!({ "t": "row", "c": [{ "t": "list", "id": 2 }, { "t": "html", "id": 3 }] });
+        let above = json!({ "t": "row", "c": [{ "t": "button", "id": 4 }, { "t": "line", "id": 5 }] });
+        let (top, rest) = split_reader(&json!({ "t": "col", "c": [above, row] })).unwrap();
+        assert_eq!((first_line(&top), rest), (Some(5), row));
+        assert!(split_reader(&json!({ "t": "col", "c": [above] })).is_none());
     }
 
     #[test]

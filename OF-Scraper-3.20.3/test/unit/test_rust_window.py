@@ -655,3 +655,98 @@ def test_help_links_and_search_move_the_native_page(monkeypatch):
         {"e": "jump", "id": 7, "name": "set-up"},
         {"e": "jump", "id": 7, "text": "Use the right button."},
     ]
+
+
+def test_clicking_a_profile_selects_it(tmp_path, monkeypatch):
+    """Its rows look plain: every list item may have a tick box, these have none."""
+    pytest.importorskip("PyQt6")
+    from PyQt6.QtWidgets import QApplication
+
+    from ofscraper.gui import rust_bridge
+    from ofscraper.gui.dialogs import profile_dialog
+    from ofscraper.utils.profiles import data
+
+    app = QApplication.instance() or QApplication([])
+    from ofscraper.gui.signals import ensure_app_signals
+
+    ensure_app_signals()
+    monkeypatch.setattr(data, "get_profile_names", lambda: ["main_profile", "a_profile", "b_profile"])
+    monkeypatch.setattr(data, "get_active_profile", lambda: "main_profile")
+    page = profile_dialog.ProfilePage()
+    describe = rust_bridge.Describer()
+
+    def shown():
+        return describe.widget(page.profile_list)["items"]
+
+    assert not any("on" in row for row in shown())
+    for row in (1, 2, 2):  # the chosen one stays chosen when clicked again
+        rust_bridge.apply_value(page.profile_list, {"v": row != 2 or not shown()[2].get("sel"), "rows": [row]})
+        assert [r["i"] for r in shown() if r.get("sel")] == [row]
+        assert page._get_selected_profile() == ("a_profile", "b_profile")[row - 1]
+        assert page.delete_btn.isEnabled() and page.rename_btn.isEnabled() and page.set_default_btn.isEnabled()
+    rust_bridge.apply_value(page.profile_list, {"v": True, "rows": [0]})
+    assert not page.delete_btn.isEnabled()
+    assert app is not None
+
+
+def test_list_rows_with_a_tick_box_are_still_ticked():
+    pytest.importorskip("PyQt6")
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtWidgets import QApplication, QListWidget
+
+    from ofscraper.gui import rust_bridge
+
+    app = QApplication.instance() or QApplication([])
+    box = QListWidget()
+    box.addItems(["one", "two"])
+    box.show()
+    for i in range(2):
+        box.item(i).setCheckState(Qt.CheckState.Unchecked)
+    rust_bridge.apply_value(box, {"v": True, "rows": [0, 1]})
+    assert [r["on"] for r in rust_bridge.Describer().widget(box)["items"]] == [True, True]
+    assert app is not None
+
+
+def test_enter_in_a_small_box_presses_ok():
+    pytest.importorskip("PyQt6")
+    from PyQt6.QtCore import QTimer
+    from PyQt6.QtWidgets import QApplication, QInputDialog, QLineEdit
+
+    from ofscraper.gui import rust_bridge
+
+    app = QApplication.instance() or QApplication([])
+    seen = []
+
+    def answer():
+        dialog = app.activeModalWidget()
+        me = types.SimpleNamespace(app=app, window=None, describe=rust_bridge.Describer())
+        node = next(n for n in rust_bridge.RustBridge._dialogs(me) if n["id"] == dialog.property("_rust_id"))
+        box = dialog.findChild(QLineEdit)
+        seen.append(node["focus"] == box.property("_rust_id"))
+        rust_bridge.apply_value(box, {"v": "testing", "done": True, "enter": True})
+        QTimer.singleShot(0, lambda: dialog.reject() if dialog.isVisible() else None)
+
+    QTimer.singleShot(50, answer)
+    assert QInputDialog.getText(None, "Create Profile", "Name:") == ("testing", True)
+    assert seen == [True]
+
+
+def test_shift_enter_searches_back(monkeypatch):
+    pytest.importorskip("PyQt6")
+    from PyQt6.QtWidgets import QApplication
+
+    from ofscraper.gui import rust_bridge
+    from ofscraper.gui.pages import help_page
+
+    app = QApplication.instance() or QApplication([])
+    from ofscraper.gui.signals import ensure_app_signals
+
+    ensure_app_signals()
+    found = []
+    monkeypatch.setattr(help_page.HelpPage, "_find", lambda self, backward=False: found.append(backward))
+    page = help_page.HelpPage()
+    assert rust_bridge.Describer().widget(page.find_edit)["stay"] == 1
+    for shift in (False, True, False):
+        rust_bridge.apply_value(page.find_edit, {"v": "x", "done": True, "enter": True, "shift": shift})
+    assert found == [False, True, False]
+    assert app is not None

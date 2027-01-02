@@ -147,8 +147,10 @@ class HelpPage(QWidget):
         self.find_edit.returnPressed.connect(
             lambda: self._find(
                 backward=bool(QApplication.keyboardModifiers() & Qt.KeyboardModifier.ShiftModifier)
+                or bool(self.find_edit.property("shift_enter"))  # from the Rust window
             )
         )
+        self.find_edit.setProperty("keeps_focus", True)
         self.find_edit.setMinimumWidth(180)
         nav.addWidget(self.find_edit)
 

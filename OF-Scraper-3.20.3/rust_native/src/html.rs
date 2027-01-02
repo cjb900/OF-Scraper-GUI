@@ -1,7 +1,8 @@
 //! The formatted text of Qt labels and help pages, as far as the window shows
-//! it: headings, bold, code, links, lists and plain table rows.
+//! it: headings, bold, code, links, lists and tables.
 
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use eframe::egui::{self, vec2, FontFamily, FontId, RichText, Sense, Ui};
 use serde_json::Value;
@@ -26,6 +27,117 @@ pub struct Block {
     pub rule: bool,
     pub spans: Vec<Span>,
     pub anchors: Vec<String>,
+    /// A row of a table, in place of the text.
+    pub row: Option<Row>,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct Row {
+    cells: Vec<Vec<Block>>,
+    /// Per column of the table: how narrow it can be, and its width on one line.
+    columns: Rc<Vec<(f32, f32)>>,
+}
+
+const CELL_PAD: f32 = 8.0;
+
+impl Block {
+    fn spans(&self) -> Vec<&Span> {
+        let cells = self.row.iter().flat_map(|r| r.cells.iter().flatten().flat_map(|b| b.spans()));
+        self.spans.iter().chain(cells).collect()
+    }
+
+    fn pictures(&self) -> impl Iterator<Item = &String> {
+        self.spans().into_iter().filter_map(|s| s.picture.as_ref().map(|(src, _)| src))
+    }
+
+    fn text(&self) -> String {
+        match &self.row {
+            Some(row) => row.cells.iter().map(|c| c.iter().map(Block::text).collect::<Vec<_>>().join(" ")).collect::<Vec<_>>().join("    "),
+            None => self.spans.iter().map(|s| s.text.as_str()).collect(),
+        }
+    }
+
+    /// The paragraph with this text (see `words`), here or in a cell.
+    fn is(&self, text: &str) -> bool {
+        words(&self.text()) == text || self.row.iter().any(|r| r.cells.iter().flatten().any(|b| b.is(text)))
+    }
+}
+
+/// The table that `html` starts in (after its `<table>`): each row's cells, with
+/// whether they are headings, and what follows the table.
+fn split_table(html: &str) -> (Vec<Vec<(bool, &str)>>, &str) {
+    let (mut rows, mut depth, mut from): (Vec<Vec<(bool, &str)>>, _, Option<(bool, usize)>) = (Vec::new(), 1, None);
+    let mut at = 0;
+    while let Some(open) = html[at..].find('<').map(|k| at + k) {
+        let Some(end) = html[open..].find('>').map(|k| open + k + 1) else { break };
+        at = end;
+        let tag = html[open + 1..end - 1].to_ascii_lowercase();
+        let name: String = tag.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '/').collect();
+        if name == "table" {
+            depth += 1;
+        } else if name == "/table" {
+            depth -= 1;
+        }
+        let ends = depth == 0 || (depth == 1 && matches!(name.as_str(), "td" | "th" | "tr" | "/td" | "/th" | "/tr"));
+        if let Some((head, start)) = from.filter(|_| ends) {
+            if rows.is_empty() {
+                rows.push(Vec::new());
+            }
+            rows.last_mut().unwrap().push((head, &html[start..open]));
+            from = None;
+        }
+        match name.as_str() {
+            _ if depth == 0 => return (rows, &html[end..]),
+            "tr" if depth == 1 => rows.push(Vec::new()),
+            "td" | "th" if depth == 1 => from = Some((name == "th", end)),
+            _ => {}
+        }
+    }
+    (rows, "")
+}
+
+fn table(rows: Vec<Vec<(bool, &str)>>) -> Vec<Block> {
+    let mut columns: Vec<(f32, f32)> = Vec::new();
+    let mut made = Vec::new();
+    for row in rows {
+        let mut cells = Vec::new();
+        for (k, (head, html)) in row.into_iter().enumerate() {
+            let mut cell = parse(html);
+            if columns.len() <= k {
+                columns.push((30.0, 30.0));
+            }
+            for block in &mut cell {
+                block.spans.iter_mut().for_each(|s| s.bold |= head);
+                let text = block.text();
+                // about: it only has to share out the width
+                let long = |chars: usize| chars as f32 * 7.8 + 2.0 * CELL_PAD + 4.0;
+                let picture = block.spans().iter().filter_map(|s| s.picture.as_ref()).map(|(_, w)| if *w > 0.0 { *w } else { 400.0 }).fold(0.0, f32::max);
+                let word = text.split_whitespace().map(|w| w.chars().count()).max().unwrap_or(0);
+                let line = text.lines().map(|l| l.chars().count()).max().unwrap_or(0);
+                columns[k].0 = columns[k].0.max(long(word).min(220.0)).max(picture.min(140.0));
+                columns[k].1 = columns[k].1.max(long(line)).max(picture + 2.0 * CELL_PAD);
+            }
+            cells.push(cell);
+        }
+        made.push(cells);
+    }
+    let columns = Rc::new(columns);
+    let anchors = |cells: &mut Vec<Vec<Block>>| cells.iter_mut().flatten().flat_map(|b| std::mem::take(&mut b.anchors)).collect();
+    made.into_iter().filter(|cells| cells.iter().any(|c| !c.is_empty()))
+        .map(|mut cells| Block { anchors: anchors(&mut cells), row: Some(Row { cells, columns: columns.clone() }), ..Default::default() })
+        .collect()
+}
+
+/// On one line where there is room; otherwise the longer columns give way.
+fn column_widths(columns: &[(f32, f32)], room: f32) -> Vec<f32> {
+    let (least, wish): (f32, f32) = columns.iter().fold((0.0, 0.0), |(a, b), (l, w)| (a + l, b + w));
+    if wish <= room {
+        return columns.iter().map(|(_, w)| *w).collect();
+    }
+    if least >= room {
+        return columns.iter().map(|(l, _)| l * room / least).collect();
+    }
+    columns.iter().map(|(l, w)| l + (w - l) * (room - least) / (wish - least)).collect()
 }
 
 /// Where to go in a page.
@@ -151,7 +263,7 @@ pub fn parse(html: &str) -> Vec<Block> {
             continue;
         }
         let fresh = |blocks: &mut Vec<Block>| {
-            if blocks.last().is_some_and(|b| !b.spans.is_empty() || b.rule) {
+            if blocks.last().is_some_and(|b| !b.spans.is_empty() || b.rule || b.row.is_some()) {
                 blocks.push(Block::default());
             }
         };
@@ -164,6 +276,13 @@ pub fn parse(html: &str) -> Vec<Block> {
             "hr" => {
                 fresh(&mut blocks);
                 blocks.last_mut().unwrap().rule = true;
+                blocks.push(Block::default());
+            }
+            "table" if !closing => {
+                fresh(&mut blocks);
+                let (rows, after) = split_table(rest);
+                rest = after;
+                blocks.extend(table(rows));
                 blocks.push(Block::default());
             }
             "p" | "div" | "ul" | "ol" | "table" | "tr" | "pre" | "blockquote" => fresh(&mut blocks),
@@ -218,12 +337,15 @@ pub fn parse(html: &str) -> Vec<Block> {
     let mut waiting = Vec::new(); // anchors of a block that isn't drawn go to the next one
     blocks.retain_mut(|b| {
         waiting.append(&mut b.anchors);
-        let kept = b.rule || b.spans.iter().any(seen);
+        let kept = b.rule || b.row.is_some() || b.spans.iter().any(seen);
         if kept {
             b.anchors = std::mem::take(&mut waiting);
         }
         kept
     });
+    if let Some(last) = blocks.last_mut() {
+        last.anchors.append(&mut waiting);
+    }
     for b in &mut blocks {
         while b.spans.last().is_some_and(|s| !seen(s)) {
             b.spans.pop();
@@ -237,13 +359,130 @@ pub fn plain(text: &str) -> String {
     if !text.contains('<') {
         return text.to_owned();
     }
-    let lines: Vec<String> = parse(text).iter().map(|b| b.spans.iter().map(|s| s.text.as_str()).collect()).collect();
+    let lines: Vec<String> = parse(text).iter().map(Block::text).collect();
     lines.join("\n")
 }
 
 /// Words only, to compare a paragraph with the one a search found.
 fn words(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn picture(ui: &mut Ui, p: Pal, width: f32, size: Option<(f32, f32)>, shown: Option<&egui::TextureHandle>) -> egui::Response {
+    let (w, h) = size.unwrap_or((16.0, 9.0));
+    let width = if width > 0.0 { width } else { w }.min(ui.available_width()).max(8.0);
+    let (rect, r) = ui.allocate_exact_size(vec2(width, width * h / w), Sense::click());
+    match shown {
+        Some(texture) => {
+            let all = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+            ui.painter().image(texture.id(), rect, all, egui::Color32::WHITE);
+        }
+        None => {
+            ui.painter().rect_filled(rect, 6.0, p.raised);
+        }
+    }
+    r
+}
+
+/// What drawing a paragraph needs, in the page or in a table's cell.
+struct Pen<'a> {
+    p: Pal,
+    sizes: &'a Value,
+    pictures: &'a HashMap<String, egui::TextureHandle>,
+    asked: &'a mut HashSet<String>,
+    ask: &'a mut Vec<(String, u32)>,
+    clicked: Option<String>,
+}
+
+impl Pen<'_> {
+    fn row(&mut self, ui: &mut Ui, row: &Row) {
+        let widths = column_widths(&row.columns, ui.available_width());
+        let area = ui.with_layout(egui::Layout::left_to_right(egui::Align::Min), |ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            for (cell, width) in row.cells.iter().zip(&widths) {
+                ui.allocate_ui_with_layout(vec2(*width, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+                    ui.set_width(*width);
+                    egui::Frame::new().inner_margin(egui::Margin::symmetric(CELL_PAD as i8, 4)).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        cell.iter().for_each(|block| self.block(ui, block));
+                    });
+                });
+            }
+        });
+        let (left, y) = (area.response.rect.left(), area.response.rect.bottom() + 1.0);
+        let right = left + widths.iter().sum::<f32>();
+        ui.painter().hline(left..=right, y, egui::Stroke::new(1.0, self.p.line));
+    }
+
+    fn block(&mut self, ui: &mut Ui, block: &Block) {
+        let p = self.p;
+        if let Some(row) = &block.row {
+            self.row(ui, row);
+            return;
+        }
+        if block.rule {
+            ui.separator();
+            return;
+        }
+        let size = match block.heading {
+            1 => 24.0,
+            2 => 19.0,
+            3 => 16.5,
+            4 | 5 => 15.0,
+            _ => 14.0,
+        };
+        if block.heading > 0 {
+            ui.add_space(6.0);
+        }
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(0.0, 3.0);
+            ui.spacing_mut().interact_size.y = size + 6.0;
+            if block.bullet {
+                ui.label(RichText::new("   •  ").color(p.soft));
+            }
+            for span in &block.spans {
+                if let Some((src, width)) = &span.picture {
+                    let size = &self.sizes[src];
+                    let size = size[0].as_f64().zip(size[1].as_f64()).filter(|(w, h)| *w > 0.0 && *h > 0.0).map(|(w, h)| (w as f32, h as f32));
+                    let r = picture(ui, p, *width, size, self.pictures.get(src));
+                    if !self.pictures.contains_key(src) && ui.is_rect_visible(r.rect) && self.asked.insert(src.clone()) {
+                        self.ask.push((src.clone(), (r.rect.width() * ui.ctx().pixels_per_point()).round() as u32));
+                    }
+                    if let Some(href) = &span.link {
+                        if r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                            self.clicked = Some(href.clone());
+                        }
+                    }
+                    continue;
+                }
+                if span.text == "\n" {
+                    ui.end_row();
+                    continue;
+                }
+                let font = if span.code {
+                    FontId::new(size - 1.0, FontFamily::Monospace)
+                } else if span.bold || block.heading > 0 {
+                    bold(size)
+                } else {
+                    FontId::proportional(size)
+                };
+                let mut text = RichText::new(&span.text).font(font);
+                if span.italic {
+                    text = text.italics();
+                }
+                if span.code {
+                    text = text.background_color(p.raised);
+                }
+                if let Some(href) = &span.link {
+                    if ui.link(text.color(p.accent)).clicked() {
+                        self.clicked = Some(href.clone());
+                    }
+                } else {
+                    ui.label(text);
+                }
+            }
+        });
+    }
 }
 
 impl Page {
@@ -261,22 +500,6 @@ impl Page {
         Page { key, doc: doc.into(), jump, top: None, found: None, asked: HashSet::new(), heights, blocks, width: 0.0 }
     }
 
-    fn picture(ui: &mut Ui, p: Pal, width: f32, size: Option<(f32, f32)>, shown: Option<&egui::TextureHandle>) -> egui::Response {
-        let (w, h) = size.unwrap_or((16.0, 9.0));
-        let width = if width > 0.0 { width } else { w }.min(ui.available_width()).max(8.0);
-        let (rect, r) = ui.allocate_exact_size(vec2(width, width * h / w), Sense::click());
-        match shown {
-            Some(texture) => {
-                let all = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
-                ui.painter().image(texture.id(), rect, all, egui::Color32::WHITE);
-            }
-            None => {
-                ui.painter().rect_filled(rect, 6.0, p.raised);
-            }
-        }
-        r
-    }
-
     /// Draws it; returns a link that was clicked. Blocks out of view only keep
     /// their place.
     /// `sizes` are the pictures' own sizes; `ask` gets the pictures that are
@@ -289,7 +512,7 @@ impl Page {
             self.width = width;
             self.heights.fill(0.0);
         }
-        let mut clicked = None;
+        let mut pen = Pen { p, sizes, pictures, asked: &mut self.asked, ask, clicked: None };
         let view = ui.clip_rect();
         let start = ui.cursor().min;
         let jump = self.jump.take();
@@ -297,9 +520,8 @@ impl Page {
             Some(Jump::Anchor(name) | Jump::Kept(name, _)) => self.blocks.iter().position(|b| b.anchors.contains(name)),
             Some(Jump::Text(text)) => {
                 let text = words(text);
-                let full = |b: &Block| words(&b.spans.iter().map(|s| s.text.as_str()).collect::<String>());
                 // a table row is one block here, and a paragraph per cell there
-                let at = self.blocks.iter().position(|b| full(b) == text).or_else(|| self.blocks.iter().position(|b| full(b).contains(&text)));
+                let at = self.blocks.iter().position(|b| b.is(&text)).or_else(|| self.blocks.iter().position(|b| words(&b.text()).contains(&text)));
                 self.found = at;
                 at
             }
@@ -323,83 +545,20 @@ impl Page {
                 let place = egui::Rect::from_min_size(ui.cursor().min, vec2(width, *height));
                 if !ui.is_rect_visible(place) {
                     let away = place.bottom() < view.top() - 4000.0 || place.top() > view.bottom() + 4000.0;
-                    let used = block.spans.iter().filter_map(|s| s.picture.as_ref().map(|(src, _)| src));
-                    if away { &mut far } else { &mut near }.extend(used);
+                    if away { &mut far } else { &mut near }.extend(block.pictures());
                     ui.allocate_space(vec2(width, *height));
                     continue;
                 }
             }
-            near.extend(block.spans.iter().filter_map(|s| s.picture.as_ref().map(|(src, _)| src)));
-            let drawn = ui.vertical(|ui| {
-                if block.rule {
-                    ui.separator();
-                    return;
-                }
-                let size = match block.heading {
-                    1 => 24.0,
-                    2 => 19.0,
-                    3 => 16.5,
-                    4 | 5 => 15.0,
-                    _ => 14.0,
-                };
-                if block.heading > 0 {
-                    ui.add_space(6.0);
-                }
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = vec2(0.0, 3.0);
-                    ui.spacing_mut().interact_size.y = size + 6.0;
-                    if block.bullet {
-                        ui.label(RichText::new("   •  ").color(p.soft));
-                    }
-                    for span in &block.spans {
-                        if let Some((src, width)) = &span.picture {
-                            let size = &sizes[src];
-                            let size = size[0].as_f64().zip(size[1].as_f64()).filter(|(w, h)| *w > 0.0 && *h > 0.0).map(|(w, h)| (w as f32, h as f32));
-                            let r = Self::picture(ui, p, *width, size, pictures.get(src));
-                            if !pictures.contains_key(src) && ui.is_rect_visible(r.rect) && self.asked.insert(src.clone()) {
-                                ask.push((src.clone(), (r.rect.width() * ui.ctx().pixels_per_point()).round() as u32));
-                            }
-                            if let Some(href) = &span.link {
-                                if r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                                    clicked = Some(href.clone());
-                                }
-                            }
-                            continue;
-                        }
-                        if span.text == "\n" {
-                            ui.end_row();
-                            continue;
-                        }
-                        let font = if span.code {
-                            FontId::new(size - 1.0, FontFamily::Monospace)
-                        } else if span.bold || block.heading > 0 {
-                            bold(size)
-                        } else {
-                            FontId::proportional(size)
-                        };
-                        let mut text = RichText::new(&span.text).font(font);
-                        if span.italic {
-                            text = text.italics();
-                        }
-                        if span.code {
-                            text = text.background_color(p.raised);
-                        }
-                        if let Some(href) = &span.link {
-                            if ui.link(text.color(p.accent)).clicked() {
-                                clicked = Some(href.clone());
-                            }
-                        } else {
-                            ui.label(text);
-                        }
-                    }
-                });
-            });
+            near.extend(block.pictures());
+            let drawn = ui.vertical(|ui| pen.block(ui, block));
             *height = drawn.response.rect.height();
             if self.found == Some(at) {
                 let area = drawn.response.rect.expand2(vec2(6.0, 3.0));
                 ui.painter().rect_stroke(area, 6.0, egui::Stroke::new(1.5, p.accent), egui::StrokeKind::Outside);
             }
         }
+        let clicked = pen.clicked;
         for src in far.difference(&near) {
             pictures.remove(*src);
             self.asked.remove(*src);
@@ -478,6 +637,25 @@ mod tests {
             drawn.textures_delta.clear();
         }
         assert_eq!((asks, pictures.len()), (1, 1));
+    }
+
+    #[test]
+    fn a_table_keeps_its_rows_and_columns() {
+        let html = "<p>Before</p><table border=\"1\"><thead>\n<tr>\n<td></td><th><p>Sets</p></th></tr></thead>\
+            <tr><td><p><a name=\"row\"></a><span>-a</span></p></td><td><p>The <b>action</b></p><table><tr><td>inner</td></tr></table></td></tr></table><p>After</p>";
+        let b = parse(html);
+        assert_eq!(b.len(), 4, "{b:?}");
+        assert_eq!((b[0].text().as_str(), b[3].text().as_str()), ("Before", "After"));
+        let row = b[2].row.as_ref().unwrap();
+        assert_eq!(row.cells.len(), 2);
+        assert_eq!(row.columns.len(), 2);
+        assert_eq!(b[2].anchors, ["row"]);
+        assert!(b[1].row.as_ref().unwrap().cells[1][0].spans[0].bold);
+        assert!(b[2].is("The action") && b[2].is("inner") && !b[1].is("-a"));
+        for room in [60.0, 300.0, 2000.0] {
+            let widths = column_widths(&[(40.0, 60.0), (80.0, 900.0)], room);
+            assert!(widths.iter().sum::<f32>() <= room + 0.1, "{widths:?}");
+        }
     }
 
     #[test]

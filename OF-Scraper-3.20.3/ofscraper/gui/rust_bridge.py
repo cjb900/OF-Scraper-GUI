@@ -22,7 +22,8 @@ import time
 from collections import deque
 
 from PyQt6 import sip
-from PyQt6.QtCore import QDate, QDateTime, QEventLoop, QObject, Qt, QTime, QTimer, pyqtSignal
+from PyQt6.QtCore import QDate, QDateTime, QEvent, QEventLoop, QObject, Qt, QTime, QTimer, pyqtSignal
+from PyQt6.QtGui import QKeyEvent
 from PyQt6.QtWidgets import (
     QAbstractButton,
     QApplication,
@@ -383,6 +384,8 @@ class Describer:
                 node["secret"] = 1
             if w.isReadOnly():
                 node["fixed"] = 1
+            if w.property("keeps_focus"):
+                node["stay"] = 1
             return node
         if isinstance(w, QTextBrowser):
             html = w.toHtml()
@@ -424,7 +427,7 @@ class Describer:
                 row = {"i": i, "text": it.text()}
                 if it.isHidden():
                     continue
-                if it.flags() & Qt.ItemFlag.ItemIsUserCheckable:
+                if _has_box(it):
                     row["on"] = it.checkState() == Qt.CheckState.Checked
                 if it.isSelected():
                     row["sel"] = 1
@@ -474,6 +477,23 @@ class Describer:
 # --- applying the user's input ---------------------------------------------------------
 
 
+def _has_box(item) -> bool:
+    """Shown with a tick box. Every item may have one (Qt's default flags), but
+    it has none before it is given a state."""
+    return bool(item.flags() & Qt.ItemFlag.ItemIsUserCheckable) and (
+        item.data(Qt.ItemDataRole.CheckStateRole) is not None
+    )
+
+
+def _press_enter(w, shift: bool) -> None:
+    """The key itself: in a dialog it also presses the default button (OK)."""
+    w.setProperty("shift_enter", shift)  # Qt doesn't know which keys are held
+    held = Qt.KeyboardModifier.ShiftModifier if shift else Qt.KeyboardModifier.NoModifier
+    for kind in (QEvent.Type.KeyPress, QEvent.Type.KeyRelease):
+        if _alive(w):
+            QApplication.sendEvent(w, QKeyEvent(kind, Qt.Key.Key_Return, held, "\r"))
+
+
 def apply_value(w, message: dict) -> None:
     """Set a control as typing or clicking in the Qt window would."""
     value = message.get("v")
@@ -509,10 +529,10 @@ def apply_value(w, message: dict) -> None:
             if w.text() != str(value):
                 w.setText(str(value))
                 w.textEdited.emit(str(value))
-            if message.get("done"):
-                w.editingFinished.emit()
             if message.get("enter"):
-                w.returnPressed.emit()
+                _press_enter(w, bool(message.get("shift")))
+            elif message.get("done"):
+                w.editingFinished.emit()
     elif isinstance(w, (QPlainTextEdit, QTextEdit)):
         if not w.isReadOnly():
             w.setPlainText(str(value))
@@ -526,8 +546,10 @@ def apply_value(w, message: dict) -> None:
             it = w.item(int(i))
             if it is None:
                 continue
-            if it.flags() & Qt.ItemFlag.ItemIsUserCheckable:
+            if _has_box(it):
                 it.setCheckState(state)
+            elif w.selectionMode() == QListWidget.SelectionMode.SingleSelection:
+                w.setCurrentItem(it)  # a click on the chosen row keeps it
             else:
                 it.setSelected(bool(value))
     elif isinstance(w, QTableWidget):
@@ -1017,6 +1039,9 @@ class RustBridge(QObject):
                     node["check"] = self.describe.widget(top.checkBox())
             else:
                 node = {"t": "window", "body": self.describe._container(top, number)}
+                typing = top.focusWidget()
+                if isinstance(typing, QLineEdit) and not typing.isReadOnly():
+                    node["focus"] = self.describe.ident(typing)
             node.update(id=number, title=top.windowTitle(), modal=top.isModal())
             found.append(node)
         modal = self.app.activeModalWidget()
@@ -1162,8 +1187,6 @@ class RustBridge(QObject):
             QDesktopServices.openUrl(QUrl(href))
 
     def _choose(self, menu, number):
-        from PyQt6.QtGui import QKeyEvent
-
         actions = _menu_actions(menu)
         if not isinstance(number, int) or not 0 <= number < len(actions):
             menu.close()

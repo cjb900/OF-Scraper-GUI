@@ -785,6 +785,9 @@ impl App {
             return;
         }
         let screen = ctx.content_rect().size();
+        if let Some(n) = shown.last().filter(|_| opened) {
+            site.memory.focus = n["focus"].as_u64();
+        }
         let mut d = Draw { out, mem: &mut site.memory, p };
         for n in shown {
             let id = n["id"].as_u64();
@@ -1004,6 +1007,13 @@ impl eframe::App for App {
         if ready {
             Panel::left("nav").exact_size(212.0).resizable(false).frame(plain(p.panel, Margin::symmetric(10, 14))).show(ui, |ui| self.nav(ui, &frame, &mut out, p));
         }
+        let reader = if ready && !run { ui::split_reader(&body) } else { None };
+        if let Some((above, _)) = &reader {
+            let free = self.sites[at].dialogs.as_array().is_none_or(|a| a.is_empty());
+            if free && ui::held(&ctx, Key::F).is_some_and(|m| m.command && !m.alt) {
+                self.sites[at].memory.focus = ui::first_line(above);
+            }
+        }
         let (rest, footer) = if ready && !run { ui::split_footer(&body) } else { (None, None) };
         if let Some(row) = &footer {
             Panel::bottom("footer").frame(plain(p.panel, Margin::symmetric(28, 12))).show(ui, |ui| {
@@ -1015,6 +1025,11 @@ impl eframe::App for App {
                 self.waiting(ui, p);
             } else if run {
                 Self::run_page(&mut self.sites[at], ui, &body, &mut out, p);
+            } else if let Some((above, row)) = &reader {
+                ui.set_width(ui.available_width() - 4.0);
+                let mut d = Draw { out: &mut out, mem: &mut self.sites[at].memory, p };
+                d.node(ui, above);
+                d.reader(ui, row);
             } else {
                 // each page and step keeps its own place
                 let place = (at, s(&frame, "page"), s(&frame, "step"));
